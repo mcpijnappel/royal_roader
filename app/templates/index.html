@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Royal Roader — Grimmory Sync</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-title">Royal Roader</div>
+        <div class="brand-sub">Royal Road → Grimmory Bookdrop → Kobo</div>
+      </div>
+      <div class="topbar-actions">
+        <span id="bookdrop-badge" class="pill pill-muted" title="Bookdrop folder: {{ output_dir }}">
+          Bookdrop: checking...
+        </span>
+        <button id="btn-sync-all" class="btn btn-secondary" type="button">Check All Now</button>
+        <button id="btn-extension" class="btn btn-secondary" type="button">Get Extension</button>
+        <button id="btn-settings" class="btn btn-secondary" type="button">Settings</button>
+        <button id="btn-add-story" class="btn btn-primary" type="button">+ Add Story</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast-area" class="toast-area" aria-live="polite"></div>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Tracked Serials</h2>
+        <span class="meta-hint">Timezone: {{ tz }} · Output: <code>{{ output_dir }}</code></span>
+      </div>
+      <div id="stories-list" class="stories-grid">
+        <div class="empty-state">Loading tracked stories...</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Recent Sync History</h2>
+        <button id="btn-refresh-runs" class="btn btn-small btn-secondary" type="button">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th>Started</th>
+              <th>Story</th>
+              <th>Trigger</th>
+              <th>Range</th>
+              <th>Status</th>
+              <th>Output EPUB</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="runs-tbody">
+            <tr><td colspan="7" class="empty-cell">Loading sync history...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Add / Edit Story Modal -->
+  <dialog id="story-modal" class="modal">
+    <form id="story-form" method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h3 id="story-modal-title">Add Royal Road Story</h3>
+        <button type="button" class="icon-btn" data-close="story-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="story-id" />
+
+        <label class="field">
+          <span>Royal Road Story URL</span>
+          <div class="input-row">
+            <input id="story-url" type="url" required placeholder="https://www.royalroad.com/fiction/36049/the-primal-hunter" />
+            <button id="btn-inspect-url" class="btn btn-secondary" type="button">Inspect URL</button>
+          </div>
+        </label>
+
+        <div id="inspect-result" class="inspect-box hidden"></div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Title (Series Name)</span>
+            <input id="story-title" type="text" placeholder="Auto-detected if blank" />
+          </label>
+          <label class="field">
+            <span>Author</span>
+            <input id="story-author" type="text" placeholder="Auto-detected" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Last Downloaded Chapter #</span>
+            <input id="story-last-chap" type="number" min="0" placeholder="Blank = fetch all live chapters" />
+            <small>Next sync downloads chapters strictly after this number.</small>
+          </label>
+          <label class="field">
+            <span>Min New Chapters per EPUB</span>
+            <input id="story-min-chapters" type="number" min="1" max="100" value="1" />
+            <small>Wait until at least this many new chapters exist.</small>
+          </label>
+        </div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span>Schedule</span>
+            <select id="story-schedule-type">
+              <option value="weekly">Weekly</option>
+              <option value="daily">Daily</option>
+              <option value="manual">Manual only</option>
+            </select>
+          </label>
+          <label class="field" id="field-schedule-day">
+            <span>Day of Week</span>
+            <select id="story-schedule-day">
+              <option value="0">Monday</option>
+              <option value="1">Tuesday</option>
+              <option value="2">Wednesday</option>
+              <option value="3">Thursday</option>
+              <option value="4">Friday</option>
+              <option value="5" selected>Saturday</option>
+              <option value="6">Sunday</option>
+            </select>
+          </label>
+          <label class="field" id="field-schedule-time">
+            <span>Time ({{ tz }})</span>
+            <input id="story-schedule-time" type="time" value="06:00" />
+          </label>
+        </div>
+
+        <div class="toggles">
+          <label class="checkbox-label">
+            <input id="story-exclude-notes" type="checkbox" checked />
+            <span>Exclude author / Patreon notes</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="story-enabled" type="checkbox" checked />
+            <span>Enable scheduled checks</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="story-modal">Cancel</button>
+        <button id="btn-save-story" type="submit" class="btn btn-primary">Save Story</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Custom Range Modal -->
+  <dialog id="range-modal" class="modal">
+    <form id="range-form" method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h3 id="range-modal-title">Custom Chapter Range</h3>
+        <button type="button" class="icon-btn" data-close="range-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="range-story-id" />
+        <div class="range-toolbar">
+          <button id="btn-load-chapters" class="btn btn-secondary btn-small" type="button">Load Live Chapters</button>
+          <span id="range-chapter-count" class="meta-hint"></span>
+        </div>
+
+        <div id="range-chapters-box" class="chapters-picker hidden">
+          <input id="range-chapter-filter" type="search" placeholder="Filter chapters..." />
+          <div id="range-chapters-list" class="chapters-list"></div>
+        </div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span>Range Mode</span>
+            <select id="range-mode">
+              <option value="chapter_number">Chapter Number</option>
+              <option value="toc_index">TOC Index (1-based)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Start</span>
+            <input id="range-start" type="number" min="0" required />
+          </label>
+          <label class="field">
+            <span>End</span>
+            <input id="range-end" type="number" min="0" required />
+          </label>
+        </div>
+
+        <label class="checkbox-label">
+          <input id="range-update-tracker" type="checkbox" />
+          <span>Update story's last-downloaded chapter after export</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="range-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Fetch Custom EPUB</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Logs Modal -->
+  <dialog id="logs-modal" class="modal">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="logs-modal-title">Sync Logs</h3>
+        <button type="button" class="icon-btn" data-close="logs-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="logs-meta" class="logs-meta"></div>
+        <pre id="logs-content" class="logs-pre"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="logs-modal">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Settings Modal -->
+  <dialog id="settings-modal" class="modal">
+    <form id="settings-form" method="dialog" class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>FanFicFare &amp; Kobo E-Ink Settings</h3>
+        <button type="button" class="icon-btn" data-close="settings-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label class="field">
+            <span>Polite Fetch Delay (seconds between chapters)</span>
+            <input id="settings-delay" type="number" min="0" max="60" step="0.5" value="2" />
+          </label>
+          <div class="field">
+            <span>Bookdrop Directory</span>
+            <div id="settings-output-status" class="status-box"></div>
+          </div>
+        </div>
+
+        <label class="field">
+          <div class="label-row">
+            <span>Kobo E-Ink Output CSS (<code>add_to_output_css</code>)</span>
+            <button id="btn-reset-css" class="btn btn-small btn-secondary" type="button">Reset Default CSS</button>
+          </div>
+          <textarea id="settings-css" rows="10" spellcheck="false"></textarea>
+        </label>
+
+        <label class="field">
+          <span>Extra <code>personal.ini</code> Overrides (optional)</span>
+          <textarea id="settings-extra-ini" rows="4" spellcheck="false" placeholder="[www.royalroad.com]&#10;remove_spoilers: true"></textarea>
+        </label>
+
+        <details class="preview-details">
+          <summary>Generated <code>personal.ini</code> Preview</summary>
+          <pre id="settings-ini-preview" class="logs-pre"></pre>
+        </details>
+
+        <details class="preview-details">
+          <summary>Recent EPUBs in Bookdrop (<span id="bookdrop-count">0</span>)</summary>
+          <ul id="bookdrop-files-list" class="bookdrop-list"></ul>
+        </details>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="settings-modal">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Get Browser Extension Modal -->
+  <dialog id="extension-modal" class="modal">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>Browser Extension (Chrome / Brave / Edge / Firefox)</h3>
+        <button type="button" class="icon-btn" data-close="extension-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin: 0;">
+          Download the pre-configured browser extension ZIP. Your current Royal Roader URL is baked into
+          <code>config.json</code> inside the archive so you can send Royal Road chapters directly from your browser
+          to Grimmory's Bookdrop in 1 click, or enable optional background auto-checks (in the extension's ⚙ menu)
+          while your browser stays open.
+        </p>
+        <div>
+          <a href="/api/extension/download" class="btn btn-primary" style="display: inline-block; text-decoration: none;">
+            Download Extension (.zip)
+          </a>
+        </div>
+        <div class="inspect-box">
+          <strong>Chrome / Brave / Edge</strong>
+          <ol style="margin: 6px 0 0; padding-left: 18px;">
+            <li>Unzip <code>royal-roader-extension.zip</code> into a permanent folder.</li>
+            <li>Open <code>chrome://extensions</code> (or <code>brave://extensions</code>) and enable <strong>Developer mode</strong>.</li>
+            <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
+          </ol>
+        </div>
+        <div class="inspect-box">
+          <strong>Firefox (Desktop &amp; Android)</strong>
+          <ol style="margin: 6px 0 0; padding-left: 18px;">
+            <li>Open <code>about:debugging#/runtime/this-firefox</code>.</li>
+            <li>Click <strong>Load Temporary Add-on…</strong> and select <code>manifest.json</code> (or the <code>.zip</code>).</li>
+          </ol>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="extension-modal">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

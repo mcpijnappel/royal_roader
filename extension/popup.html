@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Royal Roader</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div>
+      <div class="title">Royal Roader</div>
+      <div class="subtitle">Send to Grimmory Bookdrop</div>
+    </div>
+    <button id="btn-toggle-settings" class="btn-icon" title="Server settings">⚙</button>
+  </header>
+
+  <section id="settings-panel" class="card hidden">
+    <label class="field">
+      <span>Royal Roader Server URL</span>
+      <input id="cfg-server-url" type="url" placeholder="http://127.0.0.1:8085" />
+    </label>
+    <label class="field">
+      <span>API Token (if configured)</span>
+      <input id="cfg-api-token" type="password" placeholder="Optional X-API-Key" />
+    </label>
+    <label class="checkbox-row">
+      <input id="cfg-exclude-notes" type="checkbox" checked />
+      <span>Strip author / Patreon notes</span>
+    </label>
+    <label class="checkbox-row">
+      <input id="cfg-bg-enabled" type="checkbox" />
+      <span>Background auto-check (while browser is open)</span>
+    </label>
+    <label class="field">
+      <span>Background Check Interval</span>
+      <select id="cfg-bg-interval">
+        <option value="60">Every 1 hour</option>
+        <option value="180">Every 3 hours</option>
+        <option value="360" selected>Every 6 hours</option>
+        <option value="720">Every 12 hours</option>
+        <option value="1440">Every 24 hours</option>
+      </select>
+    </label>
+    <div class="row-actions">
+      <button id="btn-test-conn" class="btn btn-secondary btn-sm" type="button">Test</button>
+      <button id="btn-run-bg-now" class="btn btn-secondary btn-sm" type="button">Check All</button>
+      <button id="btn-save-cfg" class="btn btn-primary btn-sm" type="button">Save</button>
+    </div>
+    <div id="cfg-status" class="hint"></div>
+    <div id="cfg-bg-status" class="hint"></div>
+  </section>
+
+  <main id="main-content">
+    <div id="status-banner" class="banner hidden"></div>
+
+    <div id="unsupported-view" class="card hidden">
+      <p class="muted">Open a Royal Road fiction TOC or chapter page to send chapters directly to Grimmory.</p>
+    </div>
+
+    <div id="story-card" class="card hidden">
+      <div id="story-title" class="story-title"></div>
+      <div id="story-meta" class="muted"></div>
+      <div id="tracker-info" class="tracker-pill"></div>
+    </div>
+
+    <div id="chapter-actions" class="card hidden">
+      <div id="chapter-title" class="chapter-name"></div>
+      <button id="btn-send-chapter" class="btn btn-primary" type="button">
+        Send This Chapter to Grimmory
+      </button>
+      <div class="row-actions">
+        <button id="btn-queue-chapter" class="btn btn-secondary" type="button">
+          + Add to Batch Queue
+        </button>
+      </div>
+    </div>
+
+    <div id="fiction-actions" class="card hidden">
+      <div id="new-chapters-summary" class="summary-line"></div>
+      <button id="btn-send-new" class="btn btn-primary" type="button">
+        Send New Chapters (1 EPUB)
+      </button>
+
+      <details class="range-details">
+        <summary>Custom Range (TOC index)</summary>
+        <div class="range-inputs">
+          <input id="range-from" type="number" min="1" placeholder="From" />
+          <input id="range-to" type="number" min="1" placeholder="To" />
+          <button id="btn-send-range" class="btn btn-secondary btn-sm" type="button">Send</button>
+        </div>
+      </details>
+    </div>
+
+    <div id="queue-card" class="card hidden">
+      <div class="queue-header">
+        <strong id="queue-title">Batch Queue (0)</strong>
+        <button id="btn-clear-queue" class="btn-link" type="button">Clear</button>
+      </div>
+      <div id="queue-list" class="queue-list"></div>
+      <button id="btn-send-queue" class="btn btn-primary" type="button">
+        Send Queue as 1 EPUB
+      </button>
+    </div>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

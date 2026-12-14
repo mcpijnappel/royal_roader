@@ -1,0 +1,315 @@
+"""API and sync workflow tests using FastAPI TestClient and mocked FanFicFare calls."""
+
+import asyncio
+import json
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import config, db, main, royalroad, sync_service
+from tests.test_fanficfare_runner import _create_minimal_epub
+
+
+@pytest.fixture()
+def isolated_env(tmp_path: Path, monkeypatch):
+    data_dir = tmp_path / "data"
+    output_dir = tmp_path / "bookdrop"
+    staging_dir = data_dir / "staging"
+    db_path = data_dir / "royal_roader.db"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(config, "DATA_DIR", data_dir)
+    monkeypatch.setattr(config, "OUTPUT_DIR", output_dir)
+    monkeypatch.setattr(config, "STAGING_DIR", staging_dir)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
+
+    return {"data_dir": data_dir, "output_dir": output_dir, "staging_dir": staging_dir, "db_path": db_path}
+
+
+def test_health_crud_and_settings(isolated_env):
+    with TestClient(main.app) as client:
+        res = client.get("/health")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "ok"
+        assert body["output_dir_writable"] is True
+
+        ui_res = client.get("/")
+        assert ui_res.status_code == 200
+        assert "Royal Roader" in ui_res.text
+
+        # Create a story
+        create_res = client.post(
+            "/api/stories",
+            json={
+                "url": "https://www.royalroad.com/fiction/36735/the-primal-hunter",
+                "title": "The Primal Hunter",
+                "author": "Zogarth",
+                "last_chapter_number": 1230,
+                "schedule_type": "weekly",
+                "schedule_day": 5,
+                "schedule_hour": 7,
+                "schedule_minute": 30,
+                "exclude_author_notes": True,
+            },
+        )
+        assert create_res.status_code == 201
+        story = create_res.json()
+        assert story["fiction_id"] == "36735"
+        assert story["next_run_at"] is not None
+
+        # Duplicate fiction ID rejected
+        dup_res = client.post(
+            "/api/stories",
+            json={"url": "https://www.royalroad.com/fiction/36735", "title": "Dup"},
+        )
+        assert dup_res.status_code == 409
+
+        # Edit last_chapter_number and schedule
+        upd_res = client.put(
+            f"/api/stories/{story['id']}",
+            json={
+                "last_chapter_number": 1232,
+                "schedule_type": "manual",
+                "exclude_author_notes": False,
+            },
+        )
+        assert upd_res.status_code == 200
+        updated = upd_res.json()
+        assert updated["last_chapter_number"] == 1232
+        assert updated["next_run_at"] is None
+        assert updated["exclude_author_notes"] is False
+
+        # Settings update & preview
+        set_res = client.put(
+            "/api/settings",
+            json={"slow_down_sleep_time": "4", "extra_personal_ini": "remove_spoilers: true"},
+        )
+        assert set_res.status_code == 200
+        settings_body = set_res.json()
+        assert "slow_down_sleep_time: 4" in settings_body["personal_ini_preview"]
+        assert "remove_spoilers: true" in settings_body["personal_ini_preview"]
+
+        # Delete story
+        del_res = client.delete(f"/api/stories/{story['id']}")
+        assert del_res.status_code == 200
+        assert client.get("/api/stories").json() == []
+
+
+def test_incremental_sync_exports_epub_and_preserves_tracker_on_error(isolated_env):
+    db.init_db()
+    story = db.create_story(
+        {
+            "url": "https://www.royalroad.com/fiction/56272/zenith-of-sorcery",
+            "fiction_id": "56272",
+            "title": "Zenith of Sorcery",
+            "author": "nobody103",
+            "last_chapter_number": 84,
+            "schedule_type": "daily",
+        }
+    )
+
+    fake_toc = royalroad.StoryTOC(
+        url="https://www.royalroad.com/fiction/56272/zenith-of-sorcery",
+        fiction_id="56272",
+        title="Zenith of Sorcery",
+        author="nobody103",
+        chapters=[
+            royalroad.ChapterInfo(
+                index=1,
+                url="https://www.royalroad.com/fiction/56272/zenith-of-sorcery/chapter/1001/ch-84",
+                chapter_id="1001",
+                title="Chapter 84: Previous",
+                chapter_number=84,
+            ),
+            royalroad.ChapterInfo(
+                index=2,
+                url="https://www.royalroad.com/fiction/56272/zenith-of-sorcery/chapter/1002/ch-85",
+                chapter_id="1002",
+                title="Chapter 85: New Chapter",
+                chapter_number=85,
+            ),
+        ],
+    )
+
+    def fake_cli(story_url, start_index, end_index, personal_ini_content, staging_dir, timeout_seconds=600):
+        assert start_index == 2
+        assert end_index == 2
+        run_dir = staging_dir / "fake_run"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        epub = run_dir / "story.epub"
+        _create_minimal_epub(epub)
+        return epub, "Mock FanFicFare downloaded 1 chapter"
+
+    with (
+        patch("app.royalroad.inspect_story_toc", return_value=fake_toc),
+        patch("app.fanficfare_runner.run_fanficfare_cli", side_effect=fake_cli),
+    ):
+        run = asyncio.run(sync_service.sync_story(story["id"], trigger="manual"))
+
+    assert run["status"] == "success"
+    assert run["output_filename"] == "Zenith of Sorcery - Ch 85.epub"
+    assert (isolated_env["output_dir"] / "Zenith of Sorcery - Ch 85.epub").exists()
+
+    updated_story = db.get_story(story["id"])
+    assert updated_story["last_chapter_number"] == 85
+    assert updated_story["last_chapter_id"] == "1002"
+    assert updated_story["last_status"] == "ok"
+
+    # Subsequent check with same TOC yields no_new_chapters
+    with patch("app.royalroad.inspect_story_toc", return_value=fake_toc):
+        noop_run = asyncio.run(sync_service.sync_story(story["id"], trigger="scheduled"))
+    assert noop_run["status"] == "no_new_chapters"
+
+    # Simulated failure on Ch 86 MUST NOT advance tracker beyond Ch 85
+    newer_toc = royalroad.StoryTOC(
+        url=fake_toc.url,
+        fiction_id="56272",
+        title="Zenith of Sorcery",
+        author="nobody103",
+        chapters=[
+            *fake_toc.chapters,
+            royalroad.ChapterInfo(
+                index=3,
+                url="https://www.royalroad.com/fiction/56272/zenith-of-sorcery/chapter/1003/ch-86",
+                chapter_id="1003",
+                title="Chapter 86: Broken",
+                chapter_number=86,
+            ),
+        ],
+    )
+    with (
+        patch("app.royalroad.inspect_story_toc", return_value=newer_toc),
+        patch(
+            "app.fanficfare_runner.run_fanficfare_cli",
+            side_effect=RuntimeError("503 Service Unavailable"),
+        ),
+    ):
+        err_run = asyncio.run(sync_service.sync_story(story["id"], trigger="manual"))
+
+    assert err_run["status"] == "error"
+    assert "503 Service Unavailable" in err_run["error_message"]
+    after_err = db.get_story(story["id"])
+    assert after_err["last_chapter_number"] == 85
+    assert after_err["last_chapter_id"] == "1002"
+    assert after_err["last_status"] == "error"
+
+    # Custom range with update_tracker=False does not move tracker
+    def fake_cli_custom(story_url, start_index, end_index, personal_ini_content, staging_dir, timeout_seconds=600):
+        assert start_index == 1
+        assert end_index == 2
+        run_dir = staging_dir / "fake_custom"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        epub = run_dir / "story.epub"
+        _create_minimal_epub(epub)
+        return epub, "Custom range downloaded"
+
+    with (
+        patch("app.royalroad.inspect_story_toc", return_value=newer_toc),
+        patch("app.fanficfare_runner.run_fanficfare_cli", side_effect=fake_cli_custom),
+    ):
+        custom_run = asyncio.run(
+            sync_service.sync_custom_range(
+                story["id"], start=84, end=85, mode="chapter_number", update_tracker=False
+            )
+        )
+    assert custom_run["status"] == "success"
+    assert custom_run["output_filename"] == "Zenith of Sorcery - Ch 84-85.epub"
+    assert db.get_story(story["id"])["last_chapter_number"] == 85
+
+
+def test_ingest_chapters_and_extension_download(isolated_env, monkeypatch):
+    with TestClient(main.app, base_url="http://localhost:8085") as client:
+        # Initially untracked
+        lookup = client.get("/api/stories/by-fiction/71045")
+        assert lookup.status_code == 200
+        assert lookup.json()["tracked"] is False
+
+        # Download extension ZIP and inspect manifest + baked config.json
+        dl = client.get("/api/extension/download")
+        assert dl.status_code == 200
+        assert dl.headers["content-type"] == "application/zip"
+
+        zip_path = isolated_env["data_dir"] / "ext.zip"
+        zip_path.write_bytes(dl.content)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            names = set(zf.namelist())
+            assert "manifest.json" in names
+            assert "background.js" in names
+            assert "content.js" in names
+            assert "popup.js" in names
+            assert "config.json" in names
+            cfg = json.loads(zf.read("config.json").decode("utf-8"))
+            assert cfg["defaultServerUrl"] == "http://localhost:8085"
+            assert cfg["requiresToken"] is False
+
+        # Ingest a chapter without API token configured -> auto-tracks story & writes EPUB
+        ingest = client.post(
+            "/api/ingest/chapters",
+            json={
+                "story_url": "https://www.royalroad.com/fiction/71045/zenith-of-sorcery",
+                "title": "Zenith of Sorcery",
+                "author": "nobody103",
+                "exclude_author_notes": True,
+                "chapters": [
+                    {
+                        "url": "https://www.royalroad.com/fiction/71045/zenith-of-sorcery/chapter/99901/ch-86",
+                        "chapter_id": "99901",
+                        "title": "Chapter 86: A Quiet Evening",
+                        "chapter_number": 86,
+                        "html": "<div class='author-note-portlet'>Note</div><p>Chapter prose here.</p>",
+                        "hidden_classes": [],
+                    }
+                ],
+            },
+        )
+        assert ingest.status_code == 200
+        body = ingest.json()
+        assert body["story_created"] is True
+        assert body["output_filename"] == "Zenith of Sorcery - Ch 86.epub"
+        assert (isolated_env["output_dir"] / "Zenith of Sorcery - Ch 86.epub").exists()
+
+        # Verify story is now tracked at Ch 86
+        lookup2 = client.get("/api/stories/by-fiction/71045")
+        assert lookup2.status_code == 200
+        assert lookup2.json()["tracked"] is True
+        assert lookup2.json()["story"]["last_chapter_number"] == 86
+        assert lookup2.json()["story"]["last_chapter_id"] == "99901"
+
+        # Enable API_TOKEN -> verify unauthorized blocked & authorized succeeds
+        monkeypatch.setattr(config, "API_TOKEN", "top-secret-token")
+        unauth = client.get("/api/stories/by-fiction/71045")
+        assert unauth.status_code == 401
+        auth = client.get(
+            "/api/stories/by-fiction/71045",
+            headers={"X-API-Key": "top-secret-token"},
+        )
+        assert auth.status_code == 200
+
+        # Ingest full-page HTML with token
+        full_html = """<html><head><style>.trap1{display:none;}</style></head>
+        <body><div class="chapter-inner chapter-content"><p>Full page body</p><span class="trap1">bad</span></div></body></html>"""
+        ingest_full = client.post(
+            "/api/ingest/chapters",
+            headers={"X-API-Key": "top-secret-token"},
+            json={
+                "story_url": "https://www.royalroad.com/fiction/71045/zenith-of-sorcery",
+                "title": "Zenith of Sorcery",
+                "chapters": [
+                    {
+                        "url": "https://www.royalroad.com/fiction/71045/zenith-of-sorcery/chapter/99902/ch-87",
+                        "chapter_id": "99902",
+                        "title": "Chapter 87: Background",
+                        "chapter_number": 87,
+                        "html": full_html,
+                        "is_full_page": True,
+                    }
+                ],
+            },
+        )
+        assert ingest_full.status_code == 200
+        assert ingest_full.json()["output_filename"] == "Zenith of Sorcery - Ch 87.epub"
+        assert (isolated_env["output_dir"] / "Zenith of Sorcery - Ch 87.epub").exists()

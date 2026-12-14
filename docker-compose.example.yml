@@ -1,0 +1,29 @@
+services:
+  # Example Grimmory service in the same Compose stack (adjust to match your existing service)
+  # grimmory:
+  #   image: ...
+  #   volumes:
+  #     - ./bookdrop:/bookdrop
+  #     - ./books:/books
+
+  royal-roader:
+    image: ghcr.io/mcpijnappel/royal_roader:latest
+    container_name: royal-roader
+    restart: unless-stopped
+    # Optional: match your Grimmory/host UID:GID so Bookdrop file ownership matches
+    # user: "1000:1000"
+    environment:
+      TZ: Europe/Amsterdam
+      DATA_DIR: /data
+      OUTPUT_DIR: /bookdrop
+      PORT: "8080"
+      # Optional shared token required by the browser extension when exposed beyond LAN
+      # API_TOKEN: change-me
+    ports:
+      - "8085:8080"
+    volumes:
+      - ./royal-roader-data:/data
+      - ./bookdrop:/bookdrop
+    labels:
+      # Opt-in label for Arcane's Image Update Watcher / Auto-Update (Include mode)
+      - com.getarcaneapp.arcane.updater=true

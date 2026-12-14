@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Royal Roader — Send to Grimmory",
+  "version": "1.0.0",
+  "description": "Send Royal Road chapters and batches straight to Royal Roader -> Grimmory Bookdrop for Kobo sync.",
+  "permissions": ["activeTab", "storage", "alarms", "notifications"],
+  "host_permissions": [
+    "https://www.royalroad.com/*",
+    "https://royalroad.com/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "service_worker": "background.js"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "royal-roader@local",
+      "strict_min_version": "109.0"
+    }
+  },
+  "icons": {
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.royalroad.com/fiction/*",
+        "https://royalroad.com/fiction/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
