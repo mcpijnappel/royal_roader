@@ -10,9 +10,9 @@ services:
     image: ghcr.io/mcpijnappel/royal_roader:latest
     container_name: royal-roader
     restart: unless-stopped
-    # Optional: match your Grimmory/host UID:GID so Bookdrop file ownership matches
-    # user: "1000:1000"
     environment:
+      PUID: "1000"
+      PGID: "1000"
       TZ: Europe/Amsterdam
       DATA_DIR: /data
       OUTPUT_DIR: /bookdrop

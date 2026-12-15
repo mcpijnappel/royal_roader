@@ -37,6 +37,8 @@ Add the service from [`docker-compose.example.yml`](docker-compose.example.yml) 
     container_name: royal-roader
     restart: unless-stopped
     environment:
+      PUID: "1000"
+      PGID: "1000"
       TZ: Europe/Amsterdam
       DATA_DIR: /data
       OUTPUT_DIR: /bookdrop
@@ -49,7 +51,7 @@ Add the service from [`docker-compose.example.yml`](docker-compose.example.yml) 
       - com.getarcaneapp.arcane.updater=true
 ```
 
-Open `http://<your-host>:8085` to add stories (for example *The Primal Hunter* on a weekly Saturday schedule and *Zenith of Sorcery* on a daily or weekly schedule).
+Open `http://<your-host>:8085` to add stories (for example *The Primal Hunter* on a weekly Saturday schedule and *Zenith of Sorcery* on a daily or weekly schedule). Setting `PUID`/`PGID` (or `USER_ID`/`GROUP_ID`) automatically fixes `/data` permissions on startup and drops privileges before starting Uvicorn.
 
 ---
 
