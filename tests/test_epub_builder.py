@@ -11,9 +11,12 @@ from app import config, epub_builder
 
 def test_clean_royalroad_chapter_html_strips_notes_hidden_and_scripts():
     raw = """
-    <div class="author-note-portlet">Patreon plug!</div>
+    <div class="author-note-portlet">
+      <div class="portlet-title"><span class="bold">Author Note</span></div>
+      <div class="author-note"><p>Patreon <strong>plug</strong>!</p></div>
+    </div>
     <p>Normal prose &amp; dialogue <br> next line.</p>
-    <span class="antiScrape123">Stealing is bad</span>
+    <div class="antiScrape123"><p><span>Stealing is bad</span></p></div>
     <script>alert('xss')</script>
     <table class="table" style="background: #004b7a; color: white;">
       <tr><th>Stat</th><th>Value</th></tr>
@@ -25,7 +28,8 @@ def test_clean_royalroad_chapter_html_strips_notes_hidden_and_scripts():
         exclude_author_notes=True,
         hidden_classes=["antiScrape123"],
     )
-    assert "Patreon plug!" not in cleaned_no_notes
+    assert "Patreon" not in cleaned_no_notes
+    assert "Author Note" not in cleaned_no_notes
     assert "Stealing is bad" not in cleaned_no_notes
     assert "alert(" not in cleaned_no_notes
     assert "Normal prose &amp; dialogue" in cleaned_no_notes
@@ -38,7 +42,7 @@ def test_clean_royalroad_chapter_html_strips_notes_hidden_and_scripts():
         exclude_author_notes=False,
         hidden_classes=["antiScrape123"],
     )
-    assert "Patreon plug!" in cleaned_with_notes
+    assert "Patreon" in cleaned_with_notes
     assert "Stealing is bad" not in cleaned_with_notes
 
 

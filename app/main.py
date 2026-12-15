@@ -436,103 +436,6 @@ async def get_settings() -> dict[str, Any]:
     }
 
 
-@app.get("/api/stories/by-fiction/{fiction_id}")
-async def get_story_by_fiction(fiction_id: str, request: Request) -> dict[str, Any]:
-    _verify_api_token(request)
-    story = db.get_story_by_fiction_id(fiction_id)
-    if story is None:
-        return {"tracked": False, "fiction_id": fiction_id}
-    return {"tracked": True, "story": _enrich_story(story)}
-
-
-@app.post("/api/ingest/chapters")
-async def ingest_chapters_endpoint(
-    payload: IngestChaptersRequest, request: Request
-) -> dict[str, Any]:
-    _verify_api_token(request)
-    try:
-        chapters = [
-            epub_builder.IngestChapter(
-                url=c.url,
-                chapter_id=c.chapter_id,
-                title=c.title,
-                chapter_number=c.chapter_number,
-                html=c.html,
-                hidden_classes=c.hidden_classes,
-                is_full_page=c.is_full_page,
-            )
-            for c in payload.chapters
-        ]
-        result = await sync_service.ingest_chapters(
-            story_url=payload.story_url,
-            title=payload.title,
-            author=payload.author,
-            chapters=chapters,
-            exclude_author_notes=payload.exclude_author_notes,
-            update_tracker=payload.update_tracker,
-            trigger="extension",
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except sync_service.SyncConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to build EPUB: {exc}") from exc
-
-    if result.get("story_created"):
-        scheduler.sync_jobs_from_db()
-    return result
-
-
-@app.get("/api/extension/download")
-async def download_extension_zip(
-    request: Request,
-    browser: Literal["chrome", "firefox"] = Query(default="chrome"),
-) -> Response:
-    ext_dir = config.EXTENSION_DIR
-    if not ext_dir.exists() or not (ext_dir / "manifest.json").exists():
-        raise HTTPException(status_code=404, detail="Extension bundle not found")
-
-    server_url = str(request.base_url).rstrip("/")
-    config_payload = json.dumps(
-        {
-            "defaultServerUrl": server_url,
-            "requiresToken": bool(config.get_api_token()),
-        },
-        indent=2,
-    ).encode("utf-8")
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(ext_dir.rglob("*")):
-            if not path.is_file():
-                continue
-            rel = path.relative_to(ext_dir).as_posix()
-            if rel == "config.json" or rel.startswith("."):
-                continue
-            if rel == "manifest.json" and browser == "firefox":
-                manifest = json.loads(path.read_text(encoding="utf-8"))
-                manifest["background"] = {"scripts": ["background.js"]}
-                zf.writestr("manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
-                continue
-            zf.write(path, arcname=rel)
-        zf.writestr("config.json", config_payload)
-
-    filename = (
-        "royal-roader-extension-firefox.zip"
-        if browser == "firefox"
-        else "royal-roader-extension.zip"
-    )
-    return Response(
-        content=buf.getvalue(),
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "Cache-Control": "no-store",
-        },
-    )
-
-
 @app.put("/api/settings")
 async def put_settings(payload: SettingsUpdate) -> dict[str, Any]:
     updates = {
@@ -605,7 +508,7 @@ async def ingest_chapters_endpoint(
     except sync_service.SyncConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to build EPUB: {exc}") from exc
+        raise HTTPException(status_code=422, detail=f"Failed to build EPUB: {exc}") from exc
 
     if result.get("story_created"):
         scheduler.sync_jobs_from_db()

@@ -69,7 +69,12 @@ async function apiRequest(path, opts = {}) {
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    data = { detail: text };
+    const trimmed = text.trim();
+    data = {
+      detail: trimmed.startsWith("<")
+        ? `Server returned HTTP ${res.status} error`
+        : trimmed,
+    };
   }
   if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
   return data;

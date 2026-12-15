@@ -94,6 +94,9 @@ def _should_remove_tag(
     exclude_author_notes: bool,
     hidden_set: set[str],
 ) -> bool:
+    if getattr(tag, "decomposed", False) or tag.attrs is None:
+        return False
+
     if tag.name and tag.name.lower() in STRIP_TAGS:
         return True
 
@@ -153,6 +156,8 @@ def clean_royalroad_chapter_html(
     hidden_set = {c.strip() for c in (hidden_classes or []) if c and c.strip()}
 
     for tag in list(soup.find_all(True)):
+        if getattr(tag, "decomposed", False) or tag.attrs is None:
+            continue
         if _should_remove_tag(
             tag,
             exclude_author_notes=exclude_author_notes,
