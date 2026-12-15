@@ -16,6 +16,11 @@ TZ = os.environ.get("TZ", "UTC")
 API_TOKEN = os.environ.get("API_TOKEN", "").strip()
 EXTENSION_DIR = Path(__file__).resolve().parent.parent / "extension"
 
+GRIMMORY_URL = os.environ.get("GRIMMORY_URL", "").strip()
+GRIMMORY_USERNAME = os.environ.get("GRIMMORY_USERNAME", "").strip()
+GRIMMORY_PASSWORD = os.environ.get("GRIMMORY_PASSWORD", "").strip()
+GRIMMORY_SHELF_NAME = os.environ.get("GRIMMORY_SHELF_NAME", "Kobo").strip() or "Kobo"
+
 
 def get_api_token() -> str:
     """Return configured API token if set, else empty string."""

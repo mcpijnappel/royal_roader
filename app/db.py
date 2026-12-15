@@ -65,6 +65,10 @@ DEFAULT_SETTINGS = {
     "custom_css": config.DEFAULT_EINK_CSS,
     "extra_personal_ini": "",
     "slow_down_sleep_time": "2",
+    "grimmory_url": "",
+    "grimmory_username": "",
+    "grimmory_password": "",
+    "grimmory_shelf_name": "Kobo",
 }
 
 
@@ -320,6 +324,29 @@ def finish_sync_run(
             ),
         )
     return get_sync_run(run_id, db_path)
+
+
+def append_sync_run_log(
+    run_id: int,
+    line: str,
+    db_path: Path | None = None,
+) -> None:
+    """Append a status/log line to an existing sync_runs record."""
+    if not line:
+        return
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT log_output FROM sync_runs WHERE id = ?",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            return
+        existing = (row["log_output"] or "").rstrip()
+        updated = f"{existing}\n{line}" if existing else line
+        conn.execute(
+            "UPDATE sync_runs SET log_output = ? WHERE id = ?",
+            (updated, run_id),
+        )
 
 
 def list_sync_runs(

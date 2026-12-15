@@ -358,3 +358,79 @@ def test_inspect_and_add_story_without_502_when_cloudflare_blocks(isolated_env):
             chap_res = client.get(f"/api/stories/{story['id']}/chapters")
             assert chap_res.status_code == 422
             assert "browser extension" in chap_res.json()["detail"].lower()
+
+
+def test_grimmory_settings_test_and_auto_assign_on_ingest(isolated_env):
+    with TestClient(main.app) as client:
+        # Save Grimmory settings; password must not be echoed back in response
+        put_res = client.put(
+            "/api/settings",
+            json={
+                "grimmory_url": "http://booklore:6060",
+                "grimmory_username": "admin",
+                "grimmory_password": "my-secret-password",
+                "grimmory_shelf_name": "Kobo",
+            },
+        )
+        assert put_res.status_code == 200
+        body = put_res.json()
+        assert "grimmory_password" not in body
+        assert body["grimmory_password_set"] is True
+        assert body["grimmory_url"] == "http://booklore:6060"
+        assert body["grimmory_shelf_name"] == "Kobo"
+
+        # Blank password on subsequent PUT keeps saved password
+        put_keep = client.put("/api/settings", json={"grimmory_password": ""})
+        assert put_keep.status_code == 200
+        assert put_keep.json()["grimmory_password_set"] is True
+
+        # Test connection endpoint (mocked success and failure)
+        with patch(
+            "app.grimmory_client.test_connection",
+            return_value={
+                "ok": True,
+                "shelf_found": True,
+                "shelf_id": 7,
+                "shelf_name": "Kobo",
+                "available_shelves": ["Kobo"],
+            },
+        ):
+            ok_test = client.post("/api/settings/test-grimmory", json={})
+            assert ok_test.status_code == 200
+            assert ok_test.json()["shelf_id"] == 7
+
+        with patch(
+            "app.grimmory_client.test_connection",
+            side_effect=RuntimeError("Grimmory login failed (HTTP 401)"),
+        ):
+            bad_test = client.post("/api/settings/test-grimmory", json={})
+            assert bad_test.status_code == 422
+            assert "401" in bad_test.json()["detail"]
+
+        # Ingesting a chapter triggers Grimmory auto-assign and appends log output
+        with patch(
+            "app.grimmory_client.wait_and_assign_to_kobo_shelf",
+            return_value="Grimmory: added book #101 to shelf 'Kobo' (id=7).",
+        ) as mock_assign:
+            ingest = client.post(
+                "/api/ingest/chapters",
+                json={
+                    "story_url": "https://www.royalroad.com/fiction/36049/the-primal-hunter",
+                    "title": "The Primal Hunter",
+                    "chapters": [
+                        {
+                            "url": "https://www.royalroad.com/fiction/36049/the-primal-hunter/chapter/555/ch-1445",
+                            "chapter_id": "555",
+                            "title": "Chapter 1445: Next",
+                            "chapter_number": 1445,
+                            "html": "<p>Test body</p>",
+                        }
+                    ],
+                },
+            )
+            assert ingest.status_code == 200
+            run_id = ingest.json()["run_id"]
+            mock_assign.assert_called_once()
+
+        run_detail = client.get(f"/api/runs/{run_id}").json()
+        assert "added book #101 to shelf 'Kobo'" in run_detail["log_output"]

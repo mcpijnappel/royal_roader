@@ -443,6 +443,15 @@ async function openSettingsModal() {
     document.getElementById("settings-delay").value = s.slow_down_sleep_time || "2";
     document.getElementById("settings-css").value = s.custom_css || "";
     document.getElementById("settings-extra-ini").value = s.extra_personal_ini || "";
+    document.getElementById("settings-grimmory-url").value = s.grimmory_url || "";
+    document.getElementById("settings-grimmory-shelf").value = s.grimmory_shelf_name || "Kobo";
+    document.getElementById("settings-grimmory-user").value = s.grimmory_username || "";
+    const passInput = document.getElementById("settings-grimmory-pass");
+    passInput.value = "";
+    passInput.placeholder = s.grimmory_password_set
+      ? "Saved (leave blank to keep)"
+      : "Password";
+    document.getElementById("grimmory-test-status").textContent = "";
     document.getElementById("settings-ini-preview").textContent = s.personal_ini_preview || "";
     document.getElementById("settings-output-status").innerHTML = s.output_dir_writable
       ? `<code>${esc(s.output_dir)}</code> <span class="pill pill-ok">writable</span>`
@@ -469,6 +478,10 @@ async function saveSettings(evt) {
         slow_down_sleep_time: document.getElementById("settings-delay").value,
         custom_css: document.getElementById("settings-css").value,
         extra_personal_ini: document.getElementById("settings-extra-ini").value,
+        grimmory_url: document.getElementById("settings-grimmory-url").value.trim(),
+        grimmory_shelf_name: document.getElementById("settings-grimmory-shelf").value.trim() || "Kobo",
+        grimmory_username: document.getElementById("settings-grimmory-user").value.trim(),
+        grimmory_password: document.getElementById("settings-grimmory-pass").value,
       }),
     });
     state.settings = updated;
@@ -477,6 +490,33 @@ async function saveSettings(evt) {
     document.getElementById("settings-modal").close();
   } catch (err) {
     showToast(err.message, "err");
+  }
+}
+
+async function testGrimmory() {
+  const btn = document.getElementById("btn-test-grimmory");
+  const st = document.getElementById("grimmory-test-status");
+  btn.disabled = true;
+  st.textContent = "Testing connection...";
+  try {
+    const res = await api("/api/settings/test-grimmory", {
+      method: "POST",
+      body: JSON.stringify({
+        grimmory_url: document.getElementById("settings-grimmory-url").value.trim(),
+        grimmory_shelf_name: document.getElementById("settings-grimmory-shelf").value.trim() || "Kobo",
+        grimmory_username: document.getElementById("settings-grimmory-user").value.trim(),
+        grimmory_password: document.getElementById("settings-grimmory-pass").value || null,
+      }),
+    });
+    st.textContent = res.shelf_found
+      ? `Connected · Found shelf "${res.shelf_name}" (id ${res.shelf_id})`
+      : `Connected, but shelf "${res.shelf_name}" not found (available: ${
+          (res.available_shelves || []).join(", ") || "none"
+        })`;
+  } catch (err) {
+    st.textContent = `Error: ${err.message}`;
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -494,6 +534,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("story-form").addEventListener("submit", saveStory);
   document.getElementById("range-form").addEventListener("submit", submitCustomRange);
   document.getElementById("settings-form").addEventListener("submit", saveSettings);
+  document.getElementById("btn-test-grimmory").addEventListener("click", testGrimmory);
   document.getElementById("btn-load-chapters").addEventListener("click", loadRangeChapters);
 
   document.getElementById("range-chapter-filter").addEventListener("input", (e) => {

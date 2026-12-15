@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from app import config, db, epub_builder, fanficfare_runner, royalroad
+from app import config, db, epub_builder, fanficfare_runner, grimmory_client, royalroad
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,67 @@ class StoryNotFoundError(LookupError):
 _story_locks: dict[int, asyncio.Lock] = {}
 _active_story_ids: set[int] = set()
 _global_fetch_lock = asyncio.Lock()
+_grimmory_tasks: set[asyncio.Task[Any]] = set()
+
+
+def resolve_grimmory_config(settings: dict[str, str] | None = None) -> grimmory_client.GrimmoryConfig:
+    """Build GrimmoryConfig from saved DB settings with env var fallbacks."""
+    s = settings if settings is not None else db.get_settings()
+    url = (s.get("grimmory_url") or config.GRIMMORY_URL).strip()
+    username = (s.get("grimmory_username") or config.GRIMMORY_USERNAME).strip()
+    password = s.get("grimmory_password") or config.GRIMMORY_PASSWORD
+    shelf_name = (s.get("grimmory_shelf_name") or config.GRIMMORY_SHELF_NAME or "Kobo").strip()
+    return grimmory_client.GrimmoryConfig(
+        url=url,
+        username=username,
+        password=password,
+        shelf_name=shelf_name or "Kobo",
+    )
+
+
+async def assign_exported_book_to_grimmory(
+    run_id: int,
+    filename: str,
+    book_title: str,
+    db_path: Path | None = None,
+) -> None:
+    """Wait for Grimmory to index the new EPUB and assign it to the target shelf."""
+    cfg = resolve_grimmory_config(db.get_settings(db_path=db_path))
+    if not cfg.is_configured:
+        return
+    try:
+        msg = await asyncio.to_thread(
+            grimmory_client.wait_and_assign_to_kobo_shelf,
+            cfg,
+            filename=filename,
+            book_title=book_title,
+        )
+        db.append_sync_run_log(run_id, msg, db_path=db_path)
+    except Exception as exc:
+        logger.warning("Grimmory shelf assignment failed for %s: %s", filename, exc)
+        db.append_sync_run_log(run_id, f"Grimmory auto-add warning: {exc}", db_path=db_path)
+
+
+def _schedule_grimmory_assign(
+    *,
+    run_id: int,
+    filename: str,
+    book_title: str,
+    settings: dict[str, str],
+    db_path: Path | None = None,
+) -> None:
+    if not resolve_grimmory_config(settings).is_configured:
+        return
+    task = asyncio.create_task(
+        assign_exported_book_to_grimmory(
+            run_id=run_id,
+            filename=filename,
+            book_title=book_title,
+            db_path=db_path,
+        )
+    )
+    _grimmory_tasks.add(task)
+    task.add_done_callback(_grimmory_tasks.discard)
 
 
 def _get_story_lock(story_id: int) -> asyncio.Lock:
@@ -320,7 +381,7 @@ async def sync_story(
             async with _global_fetch_lock:
                 fresh_story = db.get_story(story_id, db_path=db_path) or story
                 settings = db.get_settings(db_path=db_path)
-                return await asyncio.to_thread(
+                finished = await asyncio.to_thread(
                     _execute_incremental_sync_blocking,
                     fresh_story,
                     settings,
@@ -329,6 +390,15 @@ async def sync_story(
                     db_path,
                     run["id"],
                 )
+                if finished["status"] == "success" and finished.get("output_filename"):
+                    _schedule_grimmory_assign(
+                        run_id=finished["id"],
+                        filename=finished["output_filename"],
+                        book_title=f"{fresh_story['title'].strip()} - {finished['chapter_range_label']}",
+                        settings=settings,
+                        db_path=db_path,
+                    )
+                return finished
         except Exception as exc:
             logger.exception("Sync failed for story_id=%s", story_id)
             err_msg = str(exc)
@@ -391,7 +461,7 @@ async def sync_custom_range(
             async with _global_fetch_lock:
                 fresh_story = db.get_story(story_id, db_path=db_path) or story
                 settings = db.get_settings(db_path=db_path)
-                return await asyncio.to_thread(
+                finished = await asyncio.to_thread(
                     _execute_custom_range_blocking,
                     fresh_story,
                     settings,
@@ -404,6 +474,15 @@ async def sync_custom_range(
                     db_path,
                     run["id"],
                 )
+                if finished["status"] == "success" and finished.get("output_filename"):
+                    _schedule_grimmory_assign(
+                        run_id=finished["id"],
+                        filename=finished["output_filename"],
+                        book_title=f"{fresh_story['title'].strip()} - {finished['chapter_range_label']}",
+                        settings=settings,
+                        db_path=db_path,
+                    )
+                return finished
         except Exception as exc:
             logger.exception("Custom range sync failed for story_id=%s", story_id)
             err_msg = str(exc)
@@ -616,6 +695,13 @@ async def ingest_chapters(
                 target_staging,
                 db_path,
                 run["id"],
+            )
+            _schedule_grimmory_assign(
+                run_id=finished["id"],
+                filename=finished["output_filename"],
+                book_title=f"{story['title'].strip()} - {finished['chapter_range_label']}",
+                settings=settings,
+                db_path=db_path,
             )
             return {
                 "run_id": finished["id"],

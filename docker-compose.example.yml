@@ -19,6 +19,11 @@ services:
       PORT: "8080"
       # Optional shared token required by the browser extension when exposed beyond LAN
       # API_TOKEN: change-me
+      # Optional: auto-add only Royal Road EPUBs to Grimmory's Kobo shelf (leave global Kobo auto-add OFF)
+      # GRIMMORY_URL: http://booklore:6060
+      # GRIMMORY_USERNAME: admin
+      # GRIMMORY_PASSWORD: change-me
+      # GRIMMORY_SHELF_NAME: Kobo
     ports:
       - "8085:8080"
     volumes:

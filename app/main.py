@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from app import config, db, epub_builder, fanficfare_runner, royalroad, scheduler, sync_service
+from app import config, db, epub_builder, fanficfare_runner, grimmory_client, royalroad, scheduler, sync_service
 
 APP_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
@@ -97,6 +97,17 @@ class SettingsUpdate(BaseModel):
     custom_css: str | None = None
     extra_personal_ini: str | None = None
     slow_down_sleep_time: str | None = None
+    grimmory_url: str | None = None
+    grimmory_username: str | None = None
+    grimmory_password: str | None = None
+    grimmory_shelf_name: str | None = None
+
+
+class GrimmoryTestRequest(BaseModel):
+    grimmory_url: str | None = None
+    grimmory_username: str | None = None
+    grimmory_password: str | None = None
+    grimmory_shelf_name: str | None = None
 
 
 class IngestChapterPayload(BaseModel):
@@ -418,11 +429,15 @@ async def get_run(run_id: int) -> dict[str, Any]:
     return run
 
 
-@app.get("/api/settings")
-async def get_settings() -> dict[str, Any]:
-    settings = db.get_settings()
+def _format_settings_response(settings: dict[str, str]) -> dict[str, Any]:
+    effective_grimmory = sync_service.resolve_grimmory_config(settings)
+    safe_settings = {k: v for k, v in settings.items() if k != "grimmory_password"}
+    safe_settings["grimmory_url"] = effective_grimmory.url
+    safe_settings["grimmory_username"] = effective_grimmory.username
+    safe_settings["grimmory_shelf_name"] = effective_grimmory.shelf_name
+    safe_settings["grimmory_password_set"] = bool(effective_grimmory.password)
     return {
-        **settings,
+        **safe_settings,
         "default_css": config.DEFAULT_EINK_CSS,
         "personal_ini_preview": fanficfare_runner.build_personal_ini(
             custom_css=settings["custom_css"],
@@ -434,6 +449,11 @@ async def get_settings() -> dict[str, Any]:
         "output_dir_writable": config.is_output_dir_writable(),
         "bookdrop_epubs": _list_bookdrop_epubs(),
     }
+
+
+@app.get("/api/settings")
+async def get_settings() -> dict[str, Any]:
+    return _format_settings_response(db.get_settings())
 
 
 @app.put("/api/settings")
@@ -443,6 +463,8 @@ async def put_settings(payload: SettingsUpdate) -> dict[str, Any]:
         for k, v in payload.model_dump(exclude_unset=True).items()
         if v is not None
     }
+    if updates.get("grimmory_password") == "":
+        updates.pop("grimmory_password", None)
     if "slow_down_sleep_time" in updates:
         try:
             val = float(updates["slow_down_sleep_time"])
@@ -452,19 +474,31 @@ async def put_settings(payload: SettingsUpdate) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     settings = db.update_settings(updates)
-    return {
-        **settings,
-        "default_css": config.DEFAULT_EINK_CSS,
-        "personal_ini_preview": fanficfare_runner.build_personal_ini(
-            custom_css=settings["custom_css"],
-            exclude_author_notes=True,
-            extra_ini=settings["extra_personal_ini"],
-            slow_down_sleep_time=settings["slow_down_sleep_time"],
+    return _format_settings_response(settings)
+
+
+@app.post("/api/settings/test-grimmory")
+async def test_grimmory_connection(payload: GrimmoryTestRequest) -> dict[str, Any]:
+    saved = sync_service.resolve_grimmory_config(db.get_settings())
+    cfg = grimmory_client.GrimmoryConfig(
+        url=(payload.grimmory_url if payload.grimmory_url is not None else saved.url),
+        username=(
+            payload.grimmory_username
+            if payload.grimmory_username is not None
+            else saved.username
         ),
-        "output_dir": str(config.OUTPUT_DIR),
-        "output_dir_writable": config.is_output_dir_writable(),
-        "bookdrop_epubs": _list_bookdrop_epubs(),
-    }
+        password=(payload.grimmory_password or saved.password),
+        shelf_name=(
+            (payload.grimmory_shelf_name or "").strip()
+            if payload.grimmory_shelf_name is not None
+            else saved.shelf_name
+        )
+        or "Kobo",
+    )
+    try:
+        return await asyncio.to_thread(grimmory_client.test_connection, cfg)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/stories/by-fiction/{fiction_id}")

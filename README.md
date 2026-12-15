@@ -23,6 +23,7 @@ Each mini-EPUB gets a unique `<dc:title>`, a unique `<dc:identifier>`, and `cali
 - **Per-story author notes toggle** (`include_author_notes: false` / `true` in FanFicFare's `[www.royalroad.com]` config, plus DOM cleanup for browser extension sends).
 - **1-click Browser Extension** downloadable directly from the web UI (`Get Extension` → `/api/extension/download`) with your server URL pre-filled in `config.json` — works in Chrome/Brave/Edge & Firefox whenever Royal Road serves a browser-side anti-bot challenge.
 - **Atomic Bookdrop writes** (dot-prefixed temp file + `os.replace`) so Grimmory never ingests a half-written EPUB.
+- **Optional Grimmory Kobo-Shelf Auto-Add**: configure `GRIMMORY_URL` (e.g. `http://booklore:6060`), credentials, and target shelf (`Kobo`) in **Settings** or Compose env vars so only Royal Road EPUBs are auto-added to your Kobo shelf while leaving Grimmory's global auto-add OFF.
 - **Web UI** for managing stories, schedules, custom ranges, sync logs, and `personal.ini` / CSS overrides.
 
 ---

@@ -252,6 +252,42 @@
         </label>
 
         <details class="preview-details">
+          <summary>Grimmory Kobo-Shelf Auto-Add (Optional)</summary>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <small class="meta-hint">
+              Keep Grimmory's global <em>Auto-Add New Books to Kobo Shelf</em> OFF — when configured here,
+              Royal Roader adds only its own newly exported EPUBs to your Kobo shelf automatically.
+            </small>
+            <div class="grid-2">
+              <label class="field">
+                <span>Grimmory URL</span>
+                <input id="settings-grimmory-url" type="url" placeholder="http://booklore:6060" />
+              </label>
+              <label class="field">
+                <span>Target Shelf Name</span>
+                <input id="settings-grimmory-shelf" type="text" placeholder="Kobo" />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span>Grimmory Username</span>
+                <input id="settings-grimmory-user" type="text" placeholder="admin" />
+              </label>
+              <label class="field">
+                <span>Grimmory Password</span>
+                <input id="settings-grimmory-pass" type="password" placeholder="Password" />
+              </label>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <button id="btn-test-grimmory" class="btn btn-small btn-secondary" type="button">
+                Test Grimmory Connection
+              </button>
+              <span id="grimmory-test-status" class="meta-hint"></span>
+            </div>
+          </div>
+        </details>
+
+        <details class="preview-details">
           <summary>Generated <code>personal.ini</code> Preview</summary>
           <pre id="settings-ini-preview" class="logs-pre"></pre>
         </details>
