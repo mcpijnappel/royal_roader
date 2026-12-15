@@ -142,3 +142,18 @@ def test_resolve_custom_range_modes():
     by_idx = royalroad.resolve_custom_range(toc, 4, 5, mode="toc_index")
     assert [c.index for c in by_idx] == [4, 5]
     assert royalroad.format_range_label(by_idx) == ("Ch 84-85", 84)
+
+
+def test_title_from_url_slug():
+    assert (
+        royalroad.title_from_url_slug("https://www.royalroad.com/fiction/36049/the-primal-hunter")
+        == "The Primal Hunter"
+    )
+    assert (
+        royalroad.title_from_url_slug("https://www.royalroad.com/fiction/71045/zenith-of-sorcery")
+        == "Zenith of Sorcery"
+    )
+    assert (
+        royalroad.title_from_url_slug("https://www.royalroad.com/fiction/36049")
+        == "Royal Road Fiction 36049"
+    )

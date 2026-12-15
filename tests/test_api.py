@@ -313,3 +313,37 @@ def test_ingest_chapters_and_extension_download(isolated_env, monkeypatch):
         assert ingest_full.status_code == 200
         assert ingest_full.json()["output_filename"] == "Zenith of Sorcery - Ch 87.epub"
         assert (isolated_env["output_dir"] / "Zenith of Sorcery - Ch 87.epub").exists()
+
+
+def test_inspect_and_add_story_without_502_when_cloudflare_blocks(isolated_env):
+    with TestClient(main.app) as client:
+        with patch(
+            "app.royalroad.inspect_story_toc",
+            side_effect=RuntimeError("403 Client Error: Forbidden"),
+        ) as mock_inspect:
+            # Inspect returns 200 with blocked=True and slug-derived title (never 502)
+            insp = client.post(
+                "/api/stories/inspect",
+                json={"url": "https://www.royalroad.com/fiction/36049/the-primal-hunter"},
+            )
+            assert insp.status_code == 200
+            insp_body = insp.json()
+            assert insp_body["blocked"] is True
+            assert insp_body["title"] == "The Primal Hunter"
+            assert "Cloudflare" in insp_body["warning"]
+
+            # Creating a story without title derives slug title immediately without calling inspect_story_toc
+            mock_inspect.reset_mock()
+            create_res = client.post(
+                "/api/stories",
+                json={"url": "https://www.royalroad.com/fiction/36049/the-primal-hunter"},
+            )
+            assert create_res.status_code == 201
+            story = create_res.json()
+            assert story["title"] == "The Primal Hunter"
+            mock_inspect.assert_not_called()
+
+            # Loading live chapters when blocked returns 422 JSON (never 502)
+            chap_res = client.get(f"/api/stories/{story['id']}/chapters")
+            assert chap_res.status_code == 422
+            assert "browser extension" in chap_res.json()["detail"].lower()

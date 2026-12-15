@@ -82,6 +82,31 @@ def normalize_story_url(url: str) -> str:
     return f"https://www.royalroad.com/fiction/{fiction_id}"
 
 
+SMALL_TITLE_WORDS = frozenset({"a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to"})
+
+
+def title_from_url_slug(url: str) -> str:
+    """Derive a clean readable title from a Royal Road fiction URL slug."""
+    fiction_id = extract_fiction_id(url)
+    parsed = urlparse(url.strip())
+    parts = [p for p in parsed.path.split("/") if p]
+    if len(parts) < 3 or parts[0] != "fiction" or parts[2] == "chapter":
+        return f"Royal Road Fiction {fiction_id}"
+
+    raw_words = [w for w in parts[2].replace("_", "-").split("-") if w]
+    if not raw_words:
+        return f"Royal Road Fiction {fiction_id}"
+
+    formatted: list[str] = []
+    for idx, word in enumerate(raw_words):
+        lower = word.lower()
+        if idx > 0 and lower in SMALL_TITLE_WORDS:
+            formatted.append(lower)
+        else:
+            formatted.append(lower.capitalize())
+    return " ".join(formatted)
+
+
 def extract_chapter_id(chapter_url: str) -> str | None:
     """Extract immutable Royal Road chapter ID from a chapter URL."""
     match = CHAPTER_ID_RE.search(chapter_url or "")

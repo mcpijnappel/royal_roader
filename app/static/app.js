@@ -52,7 +52,12 @@ async function api(path, opts = {}) {
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    data = { detail: text };
+    const trimmed = text.trim();
+    data = {
+      detail: trimmed.startsWith("<")
+        ? `Server returned HTTP ${res.status} error page`
+        : trimmed,
+    };
   }
   if (!res.ok) {
     throw new Error(data?.detail || `Request failed (${res.status})`);
@@ -276,13 +281,20 @@ async function inspectUrl() {
       document.getElementById("story-author").value = info.author || "";
     }
     box.classList.remove("hidden");
-    const lastPreview = info.chapters_preview?.[info.chapters_preview.length - 1];
-    box.innerHTML = `
-      <strong>${esc(info.title)}</strong> by ${esc(info.author || "Unknown")} ·
-      ${info.chapter_count} live chapters
-      ${info.latest_chapter_number != null ? ` (latest: Ch ${info.latest_chapter_number})` : ""}
-      ${lastPreview ? `<div class="meta-hint">Newest: ${esc(lastPreview.title)}</div>` : ""}
-    `;
+    if (info.blocked) {
+      box.innerHTML = `
+        <strong>${esc(info.title)}</strong>
+        <div class="meta-hint">${esc(info.warning || "Could not inspect Royal Road directly.")}</div>
+      `;
+    } else {
+      const lastPreview = info.chapters_preview?.[info.chapters_preview.length - 1];
+      box.innerHTML = `
+        <strong>${esc(info.title)}</strong> by ${esc(info.author || "Unknown")} ·
+        ${info.chapter_count} live chapters
+        ${info.latest_chapter_number != null ? ` (latest: Ch ${info.latest_chapter_number})` : ""}
+        ${lastPreview ? `<div class="meta-hint">Newest: ${esc(lastPreview.title)}</div>` : ""}
+      `;
+    }
   } catch (err) {
     showToast(err.message, "err");
   } finally {

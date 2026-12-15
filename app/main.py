@@ -182,6 +182,7 @@ async def list_stories() -> list[dict[str, Any]]:
 async def inspect_story(payload: InspectRequest) -> dict[str, Any]:
     try:
         normalized_url = royalroad.normalize_story_url(payload.url)
+        fiction_id = royalroad.extract_fiction_id(normalized_url)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -196,11 +197,26 @@ async def inspect_story(payload: InspectRequest) -> dict[str, Any]:
         toc = await asyncio.to_thread(
             royalroad.inspect_story_toc, normalized_url, personal_ini_content=ini
         )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to inspect story: {exc}") from exc
+    except Exception:
+        return {
+            "blocked": True,
+            "url": normalized_url,
+            "fiction_id": fiction_id,
+            "title": royalroad.title_from_url_slug(normalized_url),
+            "author": "",
+            "chapter_count": 0,
+            "first_chapter_number": None,
+            "latest_chapter_number": None,
+            "chapters_preview": [],
+            "warning": (
+                "Royal Road blocked direct server inspection (likely Cloudflare 403). "
+                "Title was filled from the URL — save the story and use the browser extension to sync chapters."
+            ),
+        }
 
     numbered = [c.chapter_number for c in toc.chapters if c.chapter_number is not None]
     return {
+        "blocked": False,
         "url": toc.url,
         "fiction_id": toc.fiction_id,
         "title": toc.title,
@@ -238,12 +254,7 @@ async def create_story(payload: StoryCreate) -> dict[str, Any]:
     title = (payload.title or "").strip()
     author = payload.author.strip()
     if not title:
-        try:
-            toc = await asyncio.to_thread(royalroad.inspect_story_toc, normalized_url)
-            title = toc.title
-            author = author or toc.author
-        except Exception:
-            title = f"Royal Road Fiction {fiction_id}"
+        title = royalroad.title_from_url_slug(normalized_url)
 
     created = db.create_story(
         {
@@ -337,7 +348,13 @@ async def list_story_chapters(story_id: int) -> dict[str, Any]:
             royalroad.inspect_story_toc, story["url"], personal_ini_content=ini
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to load chapters: {exc}") from exc
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Royal Road blocked direct server chapter loading (likely Cloudflare 403). "
+                "Use the browser extension from a Royal Road tab instead."
+            ),
+        ) from exc
 
     return {
         "story_id": story_id,
