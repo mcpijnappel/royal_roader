@@ -485,7 +485,10 @@ async def ingest_chapters_endpoint(
 
 
 @app.get("/api/extension/download")
-async def download_extension_zip(request: Request) -> Response:
+async def download_extension_zip(
+    request: Request,
+    browser: Literal["chrome", "firefox"] = Query(default="chrome"),
+) -> Response:
     ext_dir = config.EXTENSION_DIR
     if not ext_dir.exists() or not (ext_dir / "manifest.json").exists():
         raise HTTPException(status_code=404, detail="Extension bundle not found")
@@ -507,14 +510,24 @@ async def download_extension_zip(request: Request) -> Response:
             rel = path.relative_to(ext_dir).as_posix()
             if rel == "config.json" or rel.startswith("."):
                 continue
+            if rel == "manifest.json" and browser == "firefox":
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+                manifest["background"] = {"scripts": ["background.js"]}
+                zf.writestr("manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
+                continue
             zf.write(path, arcname=rel)
         zf.writestr("config.json", config_payload)
 
+    filename = (
+        "royal-roader-extension-firefox.zip"
+        if browser == "firefox"
+        else "royal-roader-extension.zip"
+    )
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
         headers={
-            "Content-Disposition": 'attachment; filename="royal-roader-extension.zip"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",
         },
     )
@@ -600,7 +613,10 @@ async def ingest_chapters_endpoint(
 
 
 @app.get("/api/extension/download")
-async def download_extension_zip(request: Request) -> Response:
+async def download_extension_zip(
+    request: Request,
+    browser: Literal["chrome", "firefox"] = Query(default="chrome"),
+) -> Response:
     ext_dir = config.EXTENSION_DIR
     if not ext_dir.exists() or not (ext_dir / "manifest.json").exists():
         raise HTTPException(status_code=404, detail="Extension bundle not found")
@@ -622,14 +638,24 @@ async def download_extension_zip(request: Request) -> Response:
             rel = path.relative_to(ext_dir).as_posix()
             if rel == "config.json" or rel.startswith("."):
                 continue
+            if rel == "manifest.json" and browser == "firefox":
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+                manifest["background"] = {"scripts": ["background.js"]}
+                zf.writestr("manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
+                continue
             zf.write(path, arcname=rel)
         zf.writestr("config.json", config_payload)
 
+    filename = (
+        "royal-roader-extension-firefox.zip"
+        if browser == "firefox"
+        else "royal-roader-extension.zip"
+    )
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
         headers={
-            "Content-Disposition": 'attachment; filename="royal-roader-extension.zip"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",
         },
     )

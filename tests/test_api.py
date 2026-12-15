@@ -245,6 +245,17 @@ def test_ingest_chapters_and_extension_download(isolated_env, monkeypatch):
             cfg = json.loads(zf.read("config.json").decode("utf-8"))
             assert cfg["defaultServerUrl"] == "http://localhost:8085"
             assert cfg["requiresToken"] is False
+            chrome_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            assert chrome_manifest["background"] == {"service_worker": "background.js"}
+
+        # Firefox download uses background.scripts instead of service_worker
+        dl_ff = client.get("/api/extension/download?browser=firefox")
+        assert dl_ff.status_code == 200
+        ff_zip = isolated_env["data_dir"] / "ext_ff.zip"
+        ff_zip.write_bytes(dl_ff.content)
+        with zipfile.ZipFile(ff_zip, "r") as zf:
+            ff_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            assert ff_manifest["background"] == {"scripts": ["background.js"]}
 
         # Ingest a chapter without API token configured -> auto-tracks story & writes EPUB
         ingest = client.post(
