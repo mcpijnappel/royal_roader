@@ -6,6 +6,10 @@ let state = {
   settings: null,
   rangeChapters: [],
   pollTimer: null,
+  eventSource: null,
+  refreshDebounce: null,
+  fallbackTimer: null,
+  openLogRunId: null,
 };
 
 function esc(str) {
@@ -421,19 +425,80 @@ async function submitCustomRange(evt) {
   }
 }
 
+async function loadRunLogsIntoModal(runId) {
+  const run = await api(`/api/runs/${runId}`);
+  document.getElementById("logs-modal-title").textContent = `Logs: ${run.story_title}`;
+  document.getElementById("logs-meta").textContent = `${run.trigger} · ${run.status} · ${
+    run.chapter_range_label || "—"
+  } · Started ${formatDate(run.started_at)}`;
+  document.getElementById("logs-content").textContent =
+    run.log_output || run.error_message || "(No log output)";
+}
+
 async function openLogsModal(runId) {
   try {
-    const run = await api(`/api/runs/${runId}`);
-    document.getElementById("logs-modal-title").textContent = `Logs: ${run.story_title}`;
-    document.getElementById("logs-meta").textContent = `${run.trigger} · ${run.status} · ${
-      run.chapter_range_label || "—"
-    } · Started ${formatDate(run.started_at)}`;
-    document.getElementById("logs-content").textContent =
-      run.log_output || run.error_message || "(No log output)";
+    state.openLogRunId = runId;
+    await loadRunLogsIntoModal(runId);
     document.getElementById("logs-modal").showModal();
   } catch (err) {
+    state.openLogRunId = null;
     showToast(err.message, "err");
   }
+}
+
+function scheduleRefresh() {
+  if (state.refreshDebounce) return;
+  state.refreshDebounce = setTimeout(() => {
+    state.refreshDebounce = null;
+    refreshAll();
+  }, 150);
+}
+
+function connectLiveEvents() {
+  if (typeof EventSource === "undefined") return;
+  const badge = document.getElementById("live-badge");
+  const es = new EventSource("/api/events");
+  state.eventSource = es;
+
+  es.addEventListener("open", () => {
+    if (badge) {
+      badge.className = "pill pill-ok";
+      badge.textContent = "Live";
+    }
+    if (state.fallbackTimer) {
+      clearInterval(state.fallbackTimer);
+      state.fallbackTimer = null;
+    }
+  });
+
+  es.addEventListener("update", async (evt) => {
+    scheduleRefresh();
+    try {
+      const payload = evt.data ? JSON.parse(evt.data) : {};
+      const logsModal = document.getElementById("logs-modal");
+      if (
+        logsModal?.open &&
+        state.openLogRunId != null &&
+        payload.run_id === state.openLogRunId
+      ) {
+        await loadRunLogsIntoModal(state.openLogRunId);
+      }
+    } catch {
+      // ignore malformed SSE payload
+    }
+  });
+
+  es.addEventListener("error", () => {
+    if (badge) {
+      badge.className = "pill pill-warn";
+      badge.textContent = "Live: reconnecting";
+    }
+    if (!state.fallbackTimer) {
+      state.fallbackTimer = setInterval(() => {
+        if (!document.hidden) refreshAll();
+      }, 15000);
+    }
+  });
 }
 
 async function openSettingsModal() {
@@ -522,6 +587,17 @@ async function testGrimmory() {
 
 document.addEventListener("DOMContentLoaded", () => {
   refreshAll();
+  connectLiveEvents();
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      refreshAll();
+    }
+  });
+
+  document.getElementById("logs-modal").addEventListener("close", () => {
+    state.openLogRunId = null;
+  });
 
   document.getElementById("btn-add-story").addEventListener("click", () => openStoryModal(null));
   document.getElementById("btn-extension").addEventListener("click", () => {

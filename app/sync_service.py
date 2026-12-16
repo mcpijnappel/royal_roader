@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from app import config, db, epub_builder, fanficfare_runner, grimmory_client, royalroad
+from app import config, db, epub_builder, events, fanficfare_runner, grimmory_client, royalroad
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +61,11 @@ async def assign_exported_book_to_grimmory(
             book_title=book_title,
         )
         db.append_sync_run_log(run_id, msg, db_path=db_path)
+        events.publish("run_log_updated", {"run_id": run_id})
     except Exception as exc:
         logger.warning("Grimmory shelf assignment failed for %s: %s", filename, exc)
         db.append_sync_run_log(run_id, f"Grimmory auto-add warning: {exc}", db_path=db_path)
+        events.publish("run_log_updated", {"run_id": run_id})
 
 
 def _schedule_grimmory_assign(
@@ -377,6 +379,7 @@ async def sync_story(
             {"last_status": "running", "last_error": ""},
             db_path=db_path,
         )
+        events.publish("run_updated", {"story_id": story_id, "run_id": run["id"], "status": "running"})
         try:
             async with _global_fetch_lock:
                 fresh_story = db.get_story(story_id, db_path=db_path) or story
@@ -398,6 +401,7 @@ async def sync_story(
                         settings=settings,
                         db_path=db_path,
                     )
+                events.publish("run_updated", {"story_id": story_id, "run_id": finished["id"], "status": finished["status"]})
                 return finished
         except Exception as exc:
             logger.exception("Sync failed for story_id=%s", story_id)
@@ -419,6 +423,7 @@ async def sync_story(
                 db_path=db_path,
             )
             assert finished is not None
+            events.publish("run_updated", {"story_id": story_id, "run_id": finished["id"], "status": "error"})
             return finished
         finally:
             _active_story_ids.discard(story_id)
@@ -457,6 +462,7 @@ async def sync_custom_range(
             {"last_status": "running", "last_error": ""},
             db_path=db_path,
         )
+        events.publish("run_updated", {"story_id": story_id, "run_id": run["id"], "status": "running"})
         try:
             async with _global_fetch_lock:
                 fresh_story = db.get_story(story_id, db_path=db_path) or story
@@ -482,6 +488,7 @@ async def sync_custom_range(
                         settings=settings,
                         db_path=db_path,
                     )
+                events.publish("run_updated", {"story_id": story_id, "run_id": finished["id"], "status": finished["status"]})
                 return finished
         except Exception as exc:
             logger.exception("Custom range sync failed for story_id=%s", story_id)
@@ -503,6 +510,7 @@ async def sync_custom_range(
                 db_path=db_path,
             )
             assert finished is not None
+            events.publish("run_updated", {"story_id": story_id, "run_id": finished["id"], "status": "error"})
             return finished
         finally:
             _active_story_ids.discard(story_id)
@@ -682,6 +690,7 @@ async def ingest_chapters(
             {"last_status": "running", "last_error": ""},
             db_path=db_path,
         )
+        events.publish("run_updated", {"story_id": story_id, "run_id": run["id"], "status": "running"})
         try:
             settings = db.get_settings(db_path=db_path)
             finished = await asyncio.to_thread(
@@ -703,6 +712,7 @@ async def ingest_chapters(
                 settings=settings,
                 db_path=db_path,
             )
+            events.publish("run_updated", {"story_id": story_id, "run_id": finished["id"], "status": finished["status"]})
             return {
                 "run_id": finished["id"],
                 "story_id": story_id,
@@ -732,6 +742,7 @@ async def ingest_chapters(
                 log_output=err_msg,
                 db_path=db_path,
             )
+            events.publish("run_updated", {"story_id": story_id, "run_id": run["id"], "status": "error"})
             raise
         finally:
             _active_story_ids.discard(story_id)

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Royal Roader — Grimmory Sync</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}" />
 </head>
 <body>
   <header class="topbar">
@@ -14,6 +14,9 @@
         <div class="brand-sub">Royal Road → Grimmory Bookdrop → Kobo</div>
       </div>
       <div class="topbar-actions">
+        <span id="live-badge" class="pill pill-muted" title="Real-time UI updates via SSE">
+          Live: connecting
+        </span>
         <span id="bookdrop-badge" class="pill pill-muted" title="Bookdrop folder: {{ output_dir }}">
           Bookdrop: checking...
         </span>
@@ -348,6 +351,6 @@
     </div>
   </dialog>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v={{ asset_version }}"></script>
 </body>
 </html>

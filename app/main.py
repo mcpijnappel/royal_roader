@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import zipfile
@@ -12,15 +13,37 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from app import config, db, epub_builder, fanficfare_runner, grimmory_client, royalroad, scheduler, sync_service
+from app import (
+    config,
+    db,
+    epub_builder,
+    events,
+    fanficfare_runner,
+    grimmory_client,
+    royalroad,
+    scheduler,
+    sync_service,
+)
 
 APP_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
+
+
+def _compute_asset_version() -> str:
+    hasher = hashlib.sha256()
+    for rel in ("static/style.css", "static/app.js"):
+        path = APP_DIR / rel
+        if path.exists():
+            hasher.update(path.read_bytes())
+    return hasher.hexdigest()[:10]
+
+
+ASSET_VERSION = _compute_asset_version()
 
 _background_tasks: set[asyncio.Task[Any]] = set()
 
@@ -34,6 +57,7 @@ def _track_task(coro: Any) -> asyncio.Task[Any]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    events.set_loop(asyncio.get_running_loop())
     config.ensure_runtime_dirs()
     db.init_db()
     scheduler.start_scheduler()
@@ -170,6 +194,36 @@ async def index(request: Request) -> HTMLResponse:
         {
             "output_dir": str(config.OUTPUT_DIR),
             "tz": config.TZ,
+            "asset_version": ASSET_VERSION,
+        },
+    )
+
+
+async def _sse_event_stream(request: Request):
+    async with events.subscribe() as queue:
+        yield ": connected\n\n"
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield f"event: update\ndata: {payload}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        except asyncio.CancelledError:
+            return
+
+
+@app.get("/api/events")
+async def stream_events(request: Request) -> StreamingResponse:
+    return StreamingResponse(
+        _sse_event_stream(request),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
         },
     )
 
@@ -284,6 +338,7 @@ async def create_story(payload: StoryCreate) -> dict[str, Any]:
         }
     )
     scheduler.sync_jobs_from_db()
+    events.publish("stories_changed", {"story_id": created["id"]})
     return _enrich_story(created)
 
 
@@ -312,6 +367,7 @@ async def update_story(story_id: int, payload: StoryUpdate) -> dict[str, Any]:
     )
     assert updated is not None
     scheduler.sync_jobs_from_db()
+    events.publish("stories_changed", {"story_id": story_id})
     return _enrich_story(updated)
 
 
@@ -326,6 +382,7 @@ async def delete_story(story_id: int) -> dict[str, Any]:
     if not deleted:
         raise HTTPException(status_code=404, detail="Story not found")
     scheduler.sync_jobs_from_db()
+    events.publish("stories_changed", {"story_id": story_id})
     return {"deleted": True, "id": story_id}
 
 
@@ -474,6 +531,7 @@ async def put_settings(payload: SettingsUpdate) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     settings = db.update_settings(updates)
+    events.publish("settings_changed")
     return _format_settings_response(settings)
 
 

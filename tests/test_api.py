@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -9,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, db, main, royalroad, sync_service
+from app import config, db, events, main, royalroad, sync_service
 from tests.test_fanficfare_runner import _create_minimal_epub
 
 
@@ -40,6 +41,8 @@ def test_health_crud_and_settings(isolated_env):
         ui_res = client.get("/")
         assert ui_res.status_code == 200
         assert "Royal Roader" in ui_res.text
+        assert f"/static/app.js?v={main.ASSET_VERSION}" in ui_res.text
+        assert f"/static/style.css?v={main.ASSET_VERSION}" in ui_res.text
 
         # Create a story
         create_res = client.post(
@@ -434,3 +437,39 @@ def test_grimmory_settings_test_and_auto_assign_on_ingest(isolated_env):
 
         run_detail = client.get(f"/api/runs/{run_id}").json()
         assert "added book #101 to shelf 'Kobo'" in run_detail["log_output"]
+
+
+def test_events_bus_and_sse_stream_endpoint():
+    async def run_check():
+        events.set_loop(asyncio.get_running_loop())
+
+        class DummyRequest:
+            async def is_disconnected(self):
+                return False
+
+        stream = main._sse_event_stream(DummyRequest())
+        first_chunk = await anext(stream)
+        assert first_chunk == ": connected\n\n"
+
+        # Publish from a separate worker thread
+        t = threading.Thread(
+            target=events.publish,
+            args=("run_updated", {"run_id": 77, "status": "success"}),
+        )
+        t.start()
+        t.join()
+
+        event_chunk = await asyncio.wait_for(anext(stream), timeout=2.0)
+        assert event_chunk.startswith("event: update\ndata: ")
+        payload = json.loads(event_chunk.split("data: ", 1)[1].strip())
+        assert payload == {"type": "run_updated", "run_id": 77, "status": "success"}
+        await stream.aclose()
+
+        # Verify response headers from /api/events route handler
+        resp = await main.stream_events(DummyRequest())
+        assert resp.media_type == "text/event-stream"
+        assert resp.headers.get("X-Accel-Buffering") == "no"
+        assert resp.headers.get("Cache-Control") == "no-cache"
+        await resp.body_iterator.aclose()
+
+    asyncio.run(run_check())
