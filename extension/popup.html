@@ -10,7 +10,7 @@
   <header class="header">
     <div>
       <div class="title">Royal Roader</div>
-      <div class="subtitle">Send to Grimmory Bookdrop</div>
+      <div class="subtitle">Send to Grimmory &amp; Kobo</div>
     </div>
     <button id="btn-toggle-settings" class="btn-icon" title="Server settings">⚙</button>
   </header>
@@ -18,7 +18,7 @@
   <section id="settings-panel" class="card hidden">
     <label class="field">
       <span>Royal Roader Server URL</span>
-      <input id="cfg-server-url" type="url" placeholder="http://127.0.0.1:8085" />
+      <input id="cfg-server-url" type="url" placeholder="http://your-server:6062" />
     </label>
     <label class="field">
       <span>API Token (if configured)</span>
@@ -44,21 +44,17 @@
     </label>
     <div class="row-actions">
       <button id="btn-test-conn" class="btn btn-secondary btn-sm" type="button">Test</button>
-      <button id="btn-run-bg-now" class="btn btn-secondary btn-sm" type="button">Check All</button>
       <button id="btn-save-cfg" class="btn btn-primary btn-sm" type="button">Save</button>
     </div>
     <div id="cfg-status" class="hint"></div>
-    <div id="cfg-bg-status" class="hint"></div>
   </section>
 
   <main id="main-content">
     <div id="status-banner" class="banner hidden"></div>
 
-    <div id="unsupported-view" class="card hidden">
-      <p class="muted">Open a Royal Road fiction TOC or chapter page to send chapters directly to Grimmory.</p>
-    </div>
-
+    <!-- Current Royal Road tab controls (shown when on a RR chapter/fiction page) -->
     <div id="story-card" class="card hidden">
+      <div class="card-label">Current Tab</div>
       <div id="story-title" class="story-title"></div>
       <div id="story-meta" class="muted"></div>
       <div id="tracker-info" class="tracker-pill"></div>
@@ -92,6 +88,7 @@
       </details>
     </div>
 
+    <!-- Batch queue -->
     <div id="queue-card" class="card hidden">
       <div class="queue-header">
         <strong id="queue-title">Batch Queue (0)</strong>
@@ -101,6 +98,18 @@
       <button id="btn-send-queue" class="btn btn-primary" type="button">
         Send Queue as 1 EPUB
       </button>
+    </div>
+
+    <!-- Tracked stories (works from ANY tab!) -->
+    <div id="tracked-card" class="card hidden">
+      <div class="tracked-header">
+        <strong>Tracked Stories</strong>
+        <button id="btn-check-all-main" class="btn btn-primary btn-sm" type="button">
+          Check All
+        </button>
+      </div>
+      <div id="tracked-list" class="tracked-list"></div>
+      <div id="cfg-bg-status" class="hint"></div>
     </div>
   </main>
 

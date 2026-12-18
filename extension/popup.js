@@ -1,16 +1,26 @@
 const ext = globalThis.browser ?? globalThis.chrome;
 
 let appState = {
-  serverUrl: "http://127.0.0.1:8085",
+  serverUrl: "",
   apiToken: "",
   excludeNotes: true,
   bgEnabled: false,
   bgIntervalMinutes: 360,
   queue: [],
+  stories: [],
   pageInfo: null,
   trackedStory: null,
   tabId: null,
 };
+
+function esc(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
 
 function setBanner(msg, kind = "info") {
   const el = document.getElementById("status-banner");
@@ -22,6 +32,7 @@ function setBanner(msg, kind = "info") {
   el.textContent = msg;
   el.className = "banner";
   if (kind === "ok") el.classList.add("banner-ok");
+  if (kind === "warn") el.classList.add("banner-warn");
   if (kind === "err") el.classList.add("banner-err");
 }
 
@@ -48,18 +59,21 @@ async function loadDefaultConfig() {
   } catch {
     // ignore missing config.json
   }
-  return { defaultServerUrl: "http://127.0.0.1:8085", requiresToken: false };
+  return { defaultServerUrl: "", requiresToken: false };
 }
 
-async function storageGet(keys) {
+function storageGet(keys) {
   return new Promise((resolve) => ext.storage.local.get(keys, resolve));
 }
 
-async function storageSet(data) {
+function storageSet(data) {
   return new Promise((resolve) => ext.storage.local.set(data, resolve));
 }
 
 async function apiRequest(path, opts = {}) {
+  if (!appState.serverUrl) {
+    throw new Error("Configure your Royal Roader Server URL in ⚙ Settings first.");
+  }
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
   if (appState.apiToken) headers["X-API-Key"] = appState.apiToken;
   const base = appState.serverUrl.replace(/\/+$/, "");
@@ -92,8 +106,83 @@ function renderQueue() {
   card.classList.remove("hidden");
   title.textContent = `Batch Queue (${appState.queue.length})`;
   list.innerHTML = appState.queue
-    .map((c, idx) => `<div>${idx + 1}. ${c.title.replace(/</g, "&lt;")}</div>`)
+    .map((c, idx) => `<div>${idx + 1}. ${esc(c.title)}</div>`)
     .join("");
+}
+
+function renderBgStatus(bgLastRun) {
+  const el = document.getElementById("cfg-bg-status");
+  if (!bgLastRun || !bgLastRun.timestamp) {
+    el.textContent = "Ready — click Check All to scan stories from any tab.";
+    return;
+  }
+  const when = new Date(bgLastRun.timestamp).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const parts = [`Last check ${when} (${bgLastRun.checked})`];
+  if (bgLastRun.exported?.length) parts.push(`Exported: ${bgLastRun.exported.join(", ")}`);
+  if (bgLastRun.needsVisit?.length) parts.push(`Needs visit: ${bgLastRun.needsVisit.join(", ")}`);
+  if (bgLastRun.errors?.length) parts.push(`Errors: ${bgLastRun.errors.join("; ")}`);
+  el.textContent = parts.join(" · ");
+}
+
+function renderTrackedStories() {
+  const card = document.getElementById("tracked-card");
+  const list = document.getElementById("tracked-list");
+  if (!appState.serverUrl) {
+    card.classList.add("hidden");
+    return;
+  }
+  card.classList.remove("hidden");
+
+  if (!appState.stories.length) {
+    list.innerHTML = '<div class="muted">No tracked stories yet. Add one in Royal Roader or send a chapter.</div>';
+    return;
+  }
+
+  list.innerHTML = appState.stories
+    .map((s) => {
+      const chLabel =
+        s.last_chapter_number != null
+          ? `Ch ${s.last_chapter_number}`
+          : s.last_chapter_index != null
+          ? `Part ${s.last_chapter_index}`
+          : "Not synced";
+      const subParts = [chLabel];
+      if (!s.enabled) subParts.push("disabled");
+      return `
+        <div class="tracked-row">
+          <div class="tracked-info">
+            <div class="tracked-name" title="${esc(s.title)}">${esc(s.title)}</div>
+            <div class="tracked-sub">${esc(subParts.join(" · "))}</div>
+          </div>
+          <div class="tracked-btns">
+            <button class="btn btn-secondary btn-sm" data-check-story="${s.id}" type="button">Check</button>
+            <button class="btn btn-secondary btn-sm" data-open-url="${esc(s.url)}" title="Open on Royal Road" type="button">↗</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function refreshStories() {
+  if (!appState.serverUrl) {
+    appState.stories = [];
+    renderTrackedStories();
+    return;
+  }
+  try {
+    const stories = await apiRequest("/api/stories");
+    appState.stories = Array.isArray(stories) ? stories : [];
+    renderTrackedStories();
+  } catch (err) {
+    const card = document.getElementById("tracked-card");
+    const list = document.getElementById("tracked-list");
+    card.classList.remove("hidden");
+    list.innerHTML = `<div class="muted">Server unreachable: ${esc(err.message)}</div>`;
+  }
 }
 
 function resolveNewChapters(chapters, trackedStory) {
@@ -118,7 +207,7 @@ function resolveNewChapters(chapters, trackedStory) {
 }
 
 async function sendIngestBatch(storyUrl, title, author, chapters) {
-  const res = await apiRequest("/api/ingest/chapters", {
+  return apiRequest("/api/ingest/chapters", {
     method: "POST",
     body: JSON.stringify({
       story_url: storyUrl,
@@ -136,7 +225,6 @@ async function sendIngestBatch(storyUrl, title, author, chapters) {
       })),
     }),
   });
-  return res;
 }
 
 function sleep(ms) {
@@ -164,8 +252,8 @@ async function fetchChaptersFromTab(chaptersList) {
   return fetched;
 }
 
-async function refreshTrackedStory() {
-  if (!appState.pageInfo?.fictionId) return;
+async function refreshTrackedStoryForCurrentTab() {
+  if (!appState.pageInfo?.fictionId || !appState.serverUrl) return;
   try {
     const info = await apiRequest(`/api/stories/by-fiction/${appState.pageInfo.fictionId}`);
     appState.trackedStory = info.tracked ? info.story : null;
@@ -184,21 +272,28 @@ async function refreshTrackedStory() {
   }
 }
 
-function renderBgStatus(bgLastRun) {
-  const el = document.getElementById("cfg-bg-status");
-  if (!bgLastRun) {
-    el.textContent = "No background check run yet.";
-    return;
+async function updateCurrentTabFictionSummary() {
+  const p = appState.pageInfo;
+  if (!p || p.pageType !== "fiction") return;
+  const newChaps = resolveNewChapters(p.chapters, appState.trackedStory);
+  const summaryEl = document.getElementById("new-chapters-summary");
+  const sendNewBtn = document.getElementById("btn-send-new");
+
+  if (newChaps.length === 0) {
+    summaryEl.textContent = `Up to date (${p.chapters.length} live chapters).`;
+    sendNewBtn.disabled = true;
+    sendNewBtn.textContent = "No New Chapters";
+  } else {
+    summaryEl.textContent = `${newChaps.length} new chapter(s) ready (${newChaps[0].title} -> ${
+      newChaps[newChaps.length - 1].title
+    })`;
+    sendNewBtn.disabled = false;
+    sendNewBtn.textContent = `Send ${newChaps.length} New Chapter(s) (1 EPUB)`;
   }
-  const when = new Date(bgLastRun.timestamp).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const parts = [`Checked ${bgLastRun.checked} @ ${when}`];
-  if (bgLastRun.exported?.length) parts.push(`Exported: ${bgLastRun.exported.join(", ")}`);
-  if (bgLastRun.needsVisit?.length) parts.push(`Needs visit: ${bgLastRun.needsVisit.join(", ")}`);
-  if (bgLastRun.errors?.length) parts.push(`Errors: ${bgLastRun.errors.join("; ")}`);
-  el.textContent = parts.join(" · ");
+  document.getElementById("range-from").value = String(
+    Math.max(1, p.chapters.length - Math.max(0, newChaps.length - 1))
+  );
+  document.getElementById("range-to").value = String(p.chapters.length);
 }
 
 async function initPopup() {
@@ -212,7 +307,8 @@ async function initPopup() {
     "bgLastRun",
     "queue",
   ]);
-  appState.serverUrl = saved.serverUrl || defaults.defaultServerUrl || "http://127.0.0.1:8085";
+  const rawUrl = saved.serverUrl !== undefined ? saved.serverUrl : defaults.defaultServerUrl || "";
+  appState.serverUrl = String(rawUrl).trim().replace(/\/+$/, "");
   appState.apiToken = saved.apiToken || "";
   appState.excludeNotes = saved.excludeNotes !== undefined ? Boolean(saved.excludeNotes) : true;
   appState.bgEnabled = Boolean(saved.bgEnabled);
@@ -227,14 +323,18 @@ async function initPopup() {
   renderBgStatus(saved.bgLastRun);
   renderQueue();
 
+  if (!appState.serverUrl) {
+    document.getElementById("settings-panel").classList.remove("hidden");
+    setBanner("Enter your Royal Roader Server URL and click Save to get started.", "warn");
+  }
+
+  await refreshStories();
+
   const tabs = await new Promise((resolve) =>
     ext.tabs.query({ active: true, currentWindow: true }, resolve)
   );
   const activeTab = tabs?.[0];
-  if (!activeTab?.id) {
-    document.getElementById("unsupported-view").classList.remove("hidden");
-    return;
-  }
+  if (!activeTab?.id) return;
   appState.tabId = activeTab.id;
 
   const pageInfo = await new Promise((resolve) =>
@@ -245,7 +345,6 @@ async function initPopup() {
   );
 
   if (!pageInfo || pageInfo.pageType === "unsupported") {
-    document.getElementById("unsupported-view").classList.remove("hidden");
     if (pageInfo?.reason) setBanner(pageInfo.reason, "err");
     return;
   }
@@ -257,31 +356,82 @@ async function initPopup() {
     ? `by ${pageInfo.author} · Fiction #${pageInfo.fictionId}`
     : `Fiction #${pageInfo.fictionId}`;
 
-  await refreshTrackedStory();
+  await refreshTrackedStoryForCurrentTab();
 
   if (pageInfo.pageType === "chapter") {
     document.getElementById("chapter-actions").classList.remove("hidden");
     document.getElementById("chapter-title").textContent = pageInfo.chapter.title;
   } else if (pageInfo.pageType === "fiction") {
     document.getElementById("fiction-actions").classList.remove("hidden");
-    const newChaps = resolveNewChapters(pageInfo.chapters, appState.trackedStory);
-    const summaryEl = document.getElementById("new-chapters-summary");
-    const sendNewBtn = document.getElementById("btn-send-new");
+    await updateCurrentTabFictionSummary();
+  }
+}
 
-    if (newChaps.length === 0) {
-      summaryEl.textContent = `Up to date (${pageInfo.chapters.length} live chapters).`;
-      sendNewBtn.disabled = true;
-      sendNewBtn.textContent = "No New Chapters";
-    } else {
-      summaryEl.textContent = `${newChaps.length} new chapter(s) ready (${newChaps[0].title} -> ${
-        newChaps[newChaps.length - 1].title
-      })`;
-      sendNewBtn.textContent = `Send ${newChaps.length} New Chapter(s) (1 EPUB)`;
-    }
-    document.getElementById("range-from").value = String(
-      Math.max(1, pageInfo.chapters.length - Math.max(0, newChaps.length - 1))
+async function runCheckAll() {
+  const btn = document.getElementById("btn-check-all-main");
+  btn.disabled = true;
+  setBanner("Checking all enabled stories...");
+  try {
+    const summary = await new Promise((resolve) =>
+      ext.runtime.sendMessage({ type: "RUN_BG_CHECK_NOW" }, resolve)
     );
-    document.getElementById("range-to").value = String(pageInfo.chapters.length);
+    if (summary?.skipped) {
+      setBanner(summary.reason, "warn");
+    } else {
+      renderBgStatus(summary);
+      if (summary.exported?.length) {
+        setBanner(`Exported: ${summary.exported.join(", ")}`, "ok");
+      } else if (summary.needsVisit?.length) {
+        setBanner(
+          `Session refresh needed for: ${summary.needsVisit.join(", ")}. Click ↗ to open once.`,
+          "warn"
+        );
+      } else if (summary.errors?.length) {
+        setBanner(summary.errors.join("; "), "err");
+      } else {
+        setBanner(`Checked ${summary.checked} story(ies) — all up to date.`, "ok");
+      }
+    }
+    await refreshStories();
+    await refreshTrackedStoryForCurrentTab();
+    await updateCurrentTabFictionSummary();
+  } catch (err) {
+    setBanner(err.message, "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function runCheckSingle(storyId, btnEl) {
+  btnEl.disabled = true;
+  const orig = btnEl.textContent;
+  btnEl.textContent = "...";
+  setBanner("Checking story...");
+  try {
+    const res = await new Promise((resolve) =>
+      ext.runtime.sendMessage({ type: "RUN_BG_CHECK_STORY", storyId }, resolve)
+    );
+    if (res?.status === "exported") {
+      setBanner(`Exported: ${res.outputFilename}`, "ok");
+    } else if (res?.status === "up_to_date") {
+      setBanner(`${res.storyTitle}: ${res.message}`, "ok");
+    } else if (res?.status === "needs_visit") {
+      setBanner(`${res.storyTitle}: ${res.message}`, "warn");
+    } else if (res?.status === "skipped") {
+      setBanner(res.message, "warn");
+    } else {
+      setBanner(res?.message || "Check failed", "err");
+    }
+    const { bgLastRun } = await storageGet(["bgLastRun"]);
+    renderBgStatus(bgLastRun);
+    await refreshStories();
+    await refreshTrackedStoryForCurrentTab();
+    await updateCurrentTabFictionSummary();
+  } catch (err) {
+    setBanner(err.message, "err");
+  } finally {
+    btnEl.disabled = false;
+    btnEl.textContent = orig;
   }
 }
 
@@ -293,7 +443,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("btn-save-cfg").addEventListener("click", async () => {
-    appState.serverUrl = document.getElementById("cfg-server-url").value.trim();
+    appState.serverUrl = document.getElementById("cfg-server-url").value.trim().replace(/\/+$/, "");
     appState.apiToken = document.getElementById("cfg-api-token").value.trim();
     appState.excludeNotes = document.getElementById("cfg-exclude-notes").checked;
     appState.bgEnabled = document.getElementById("cfg-bg-enabled").checked;
@@ -308,33 +458,14 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("cfg-status").textContent = appState.bgEnabled
       ? `Saved (auto-check every ${appState.bgIntervalMinutes / 60}h while browser is open).`
       : "Saved.";
-    await refreshTrackedStory();
-  });
-
-  document.getElementById("btn-run-bg-now").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-run-bg-now");
-    const st = document.getElementById("cfg-bg-status");
-    btn.disabled = true;
-    st.textContent = "Checking enabled stories in background...";
-    try {
-      const summary = await new Promise((resolve) =>
-        ext.runtime.sendMessage({ type: "RUN_BG_CHECK_NOW" }, resolve)
-      );
-      if (summary?.skipped) {
-        st.textContent = summary.reason;
-      } else {
-        renderBgStatus(summary);
-      }
-      await refreshTrackedStory();
-    } catch (err) {
-      st.textContent = `Error: ${err.message}`;
-    } finally {
-      btn.disabled = false;
-    }
+    setBanner("");
+    await refreshStories();
+    await refreshTrackedStoryForCurrentTab();
+    await updateCurrentTabFictionSummary();
   });
 
   document.getElementById("btn-test-conn").addEventListener("click", async () => {
-    appState.serverUrl = document.getElementById("cfg-server-url").value.trim();
+    appState.serverUrl = document.getElementById("cfg-server-url").value.trim().replace(/\/+$/, "");
     appState.apiToken = document.getElementById("cfg-api-token").value.trim();
     const st = document.getElementById("cfg-status");
     try {
@@ -347,15 +478,30 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  document.getElementById("btn-check-all-main").addEventListener("click", runCheckAll);
+
+  document.getElementById("tracked-list").addEventListener("click", (e) => {
+    const checkBtn = e.target.closest("button[data-check-story]");
+    if (checkBtn) {
+      runCheckSingle(parseInt(checkBtn.dataset.checkStory, 10), checkBtn);
+      return;
+    }
+    const openBtn = e.target.closest("button[data-open-url]");
+    if (openBtn) {
+      ext.tabs.create({ url: openBtn.dataset.openUrl });
+    }
+  });
+
   document.getElementById("btn-send-chapter").addEventListener("click", async () => {
     const btn = document.getElementById("btn-send-chapter");
     btn.disabled = true;
-    setBanner("Building EPUB and dropping into Bookdrop...");
+    setBanner("Building EPUB and sending to Grimmory...");
     try {
       const p = appState.pageInfo;
       const res = await sendIngestBatch(p.storyUrl, p.storyTitle, p.author, [p.chapter]);
       setBanner(`Exported: ${res.output_filename}`, "ok");
-      await refreshTrackedStory();
+      await refreshStories();
+      await refreshTrackedStoryForCurrentTab();
     } catch (err) {
       setBanner(err.message, "err");
     } finally {
@@ -403,7 +549,8 @@ document.addEventListener("DOMContentLoaded", () => {
       await storageSet({ queue: [] });
       renderQueue();
       setBanner(`Exported: ${res.output_filename}`, "ok");
-      await refreshTrackedStory();
+      await refreshStories();
+      await refreshTrackedStoryForCurrentTab();
     } catch (err) {
       setBanner(err.message, "err");
     } finally {
@@ -419,10 +566,12 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.disabled = true;
     try {
       const fetched = await fetchChaptersFromTab(newChaps);
-      setBanner("Building EPUB and dropping into Bookdrop...");
+      setBanner("Building EPUB and sending to Grimmory...");
       const res = await sendIngestBatch(p.storyUrl, p.storyTitle, p.author, fetched);
       setBanner(`Exported: ${res.output_filename}`, "ok");
-      await refreshTrackedStory();
+      await refreshStories();
+      await refreshTrackedStoryForCurrentTab();
+      await updateCurrentTabFictionSummary();
     } catch (err) {
       setBanner(err.message, "err");
     } finally {
@@ -443,10 +592,12 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.disabled = true;
     try {
       const fetched = await fetchChaptersFromTab(slice);
-      setBanner("Building EPUB and dropping into Bookdrop...");
+      setBanner("Building EPUB and sending to Grimmory...");
       const res = await sendIngestBatch(p.storyUrl, p.storyTitle, p.author, fetched);
       setBanner(`Exported: ${res.output_filename}`, "ok");
-      await refreshTrackedStory();
+      await refreshStories();
+      await refreshTrackedStoryForCurrentTab();
+      await updateCurrentTabFictionSummary();
     } catch (err) {
       setBanner(err.message, "err");
     } finally {

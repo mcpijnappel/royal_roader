@@ -11,7 +11,7 @@ function storageSet(data) {
 }
 
 async function loadSettings() {
-  let defaults = { defaultServerUrl: "http://127.0.0.1:8085" };
+  let defaults = { defaultServerUrl: "" };
   try {
     const res = await fetch(ext.runtime.getURL("config.json"));
     if (res.ok) defaults = await res.json();
@@ -24,8 +24,9 @@ async function loadSettings() {
     "bgEnabled",
     "bgIntervalMinutes",
   ]);
+  const rawUrl = saved.serverUrl !== undefined ? saved.serverUrl : defaults.defaultServerUrl || "";
   return {
-    serverUrl: (saved.serverUrl || defaults.defaultServerUrl || "http://127.0.0.1:8085").replace(/\/+$/, ""),
+    serverUrl: String(rawUrl).trim().replace(/\/+$/, ""),
     apiToken: saved.apiToken || "",
     bgEnabled: Boolean(saved.bgEnabled),
     bgIntervalMinutes: Math.max(15, Number(saved.bgIntervalMinutes) || 360),
@@ -35,7 +36,7 @@ async function loadSettings() {
 async function reconcileAlarm() {
   const cfg = await loadSettings();
   await new Promise((resolve) => ext.alarms.clear(ALARM_NAME, resolve));
-  if (cfg.bgEnabled) {
+  if (cfg.bgEnabled && cfg.serverUrl) {
     ext.alarms.create(ALARM_NAME, { periodInMinutes: cfg.bgIntervalMinutes });
   }
 }
@@ -139,6 +140,170 @@ async function apiJson(cfg, path, opts = {}) {
   return data;
 }
 
+async function checkSingleStory(cfg, story) {
+  try {
+    const tocResp = await fetch(story.url, { credentials: "include" });
+    if (!tocResp.ok) {
+      await notify(
+        `visit_${story.fiction_id}`,
+        "Royal Roader: Visit needed",
+        `Open "${story.title}" in your browser to refresh the Royal Road session (HTTP ${tocResp.status}).`,
+        story.url
+      );
+      return {
+        status: "needs_visit",
+        storyId: story.id,
+        storyTitle: story.title,
+        storyUrl: story.url,
+        message: `HTTP ${tocResp.status} — open story tab once to refresh session`,
+      };
+    }
+
+    const tocHtml = await tocResp.text();
+    const chapters = parseChaptersFromHtml(tocHtml);
+    if (!chapters) {
+      await notify(
+        `visit_${story.fiction_id}`,
+        "Royal Roader: Visit needed",
+        `Open "${story.title}" in your browser to refresh the Royal Road session.`,
+        story.url
+      );
+      return {
+        status: "needs_visit",
+        storyId: story.id,
+        storyTitle: story.title,
+        storyUrl: story.url,
+        message: "Royal Road session needs a quick browser visit",
+      };
+    }
+
+    const newChaps = resolveNewChapters(chapters, story);
+    const minNew = Math.max(1, Number(story.min_new_chapters) || 1);
+    if (newChaps.length < minNew) {
+      return {
+        status: "up_to_date",
+        storyId: story.id,
+        storyTitle: story.title,
+        storyUrl: story.url,
+        liveChapters: chapters.length,
+        message: newChaps.length === 0
+          ? "Up to date"
+          : `${newChaps.length} new chapter(s), waiting for min batch (${minNew})`,
+      };
+    }
+
+    const fetched = [];
+    let blocked = false;
+    for (let i = 0; i < newChaps.length; i++) {
+      const ch = newChaps[i];
+      const chResp = await fetch(ch.url, { credentials: "include" });
+      if (!chResp.ok) {
+        blocked = true;
+        break;
+      }
+      const chHtml = await chResp.text();
+      if (!chHtml.includes("chapter-inner") || !chHtml.includes("chapter-content")) {
+        blocked = true;
+        break;
+      }
+      fetched.push({
+        url: ch.url,
+        chapter_id: ch.chapterId,
+        title: ch.title,
+        chapter_number: parseChapterNumber(ch.title),
+        html: chHtml,
+        hidden_classes: [],
+        is_full_page: true,
+      });
+      if (i < newChaps.length - 1) await sleep(800);
+    }
+
+    if (blocked) {
+      await notify(
+        `visit_${story.fiction_id}`,
+        "Royal Roader: Visit needed",
+        `Royal Road paused background fetch for "${story.title}". Click to open in a tab.`,
+        story.url
+      );
+      return {
+        status: "needs_visit",
+        storyId: story.id,
+        storyTitle: story.title,
+        storyUrl: story.url,
+        message: "Royal Road paused chapter fetch — open tab to refresh",
+      };
+    }
+
+    const res = await apiJson(cfg, "/api/ingest/chapters", {
+      method: "POST",
+      body: JSON.stringify({
+        story_url: story.url,
+        title: story.title,
+        author: story.author || "",
+        exclude_author_notes: Boolean(story.exclude_author_notes),
+        update_tracker: true,
+        chapters: fetched,
+      }),
+    });
+    await notify(
+      `ok_${story.fiction_id}`,
+      "Royal Roader: New EPUB Ready",
+      `${res.output_filename} dropped into Grimmory.`,
+      cfg.serverUrl
+    );
+    return {
+      status: "exported",
+      storyId: story.id,
+      storyTitle: story.title,
+      storyUrl: story.url,
+      outputFilename: res.output_filename,
+      chaptersDownloaded: res.chapters_downloaded,
+      chapterRangeLabel: res.chapter_range_label,
+    };
+  } catch (err) {
+    return {
+      status: "error",
+      storyId: story.id,
+      storyTitle: story.title,
+      storyUrl: story.url,
+      message: err?.message || String(err),
+    };
+  }
+}
+
+async function runSingleStoryCheck(storyId) {
+  if (isChecking) {
+    return { status: "skipped", message: "Another check is already running" };
+  }
+  isChecking = true;
+  try {
+    const cfg = await loadSettings();
+    if (!cfg.serverUrl) {
+      return { status: "error", message: "Server URL is not configured" };
+    }
+    const stories = await apiJson(cfg, "/api/stories");
+    const story = (stories || []).find((s) => Number(s.id) === Number(storyId));
+    if (!story) {
+      return { status: "error", message: "Story not found on Royal Roader" };
+    }
+    const result = await checkSingleStory(cfg, story);
+    const summary = {
+      timestamp: new Date().toISOString(),
+      checked: 1,
+      exported: result.status === "exported" ? [result.outputFilename] : [],
+      needsVisit: result.status === "needs_visit" ? [result.storyTitle] : [],
+      errors: result.status === "error" ? [`${result.storyTitle}: ${result.message}`] : [],
+      results: [result],
+    };
+    await storageSet({ bgLastRun: summary });
+    return result;
+  } catch (err) {
+    return { status: "error", message: err?.message || String(err) };
+  } finally {
+    isChecking = false;
+  }
+}
+
 async function runBackgroundCheck() {
   if (isChecking) {
     return { skipped: true, reason: "Background check already running" };
@@ -150,104 +315,28 @@ async function runBackgroundCheck() {
     exported: [],
     needsVisit: [],
     errors: [],
+    results: [],
   };
 
   try {
     const cfg = await loadSettings();
+    if (!cfg.serverUrl) {
+      summary.errors.push("Server URL is not configured");
+      return summary;
+    }
     const stories = await apiJson(cfg, "/api/stories");
     const enabledStories = (stories || []).filter((s) => s.enabled);
 
     for (const story of enabledStories) {
       summary.checked += 1;
-      try {
-        const tocResp = await fetch(story.url, { credentials: "include" });
-        if (!tocResp.ok) {
-          summary.needsVisit.push(story.title);
-          await notify(
-            `visit_${story.fiction_id}`,
-            "Royal Roader: Visit needed",
-            `Open "${story.title}" in your browser to refresh the Royal Road session (HTTP ${tocResp.status}).`,
-            story.url
-          );
-          continue;
-        }
-
-        const tocHtml = await tocResp.text();
-        const chapters = parseChaptersFromHtml(tocHtml);
-        if (!chapters) {
-          summary.needsVisit.push(story.title);
-          await notify(
-            `visit_${story.fiction_id}`,
-            "Royal Roader: Visit needed",
-            `Open "${story.title}" in your browser to refresh the Royal Road session.`,
-            story.url
-          );
-          continue;
-        }
-
-        const newChaps = resolveNewChapters(chapters, story);
-        const minNew = Math.max(1, Number(story.min_new_chapters) || 1);
-        if (newChaps.length < minNew) {
-          continue;
-        }
-
-        const fetched = [];
-        let blocked = false;
-        for (let i = 0; i < newChaps.length; i++) {
-          const ch = newChaps[i];
-          const chResp = await fetch(ch.url, { credentials: "include" });
-          if (!chResp.ok) {
-            blocked = true;
-            break;
-          }
-          const chHtml = await chResp.text();
-          if (!chHtml.includes("chapter-inner") || !chHtml.includes("chapter-content")) {
-            blocked = true;
-            break;
-          }
-          fetched.push({
-            url: ch.url,
-            chapter_id: ch.chapterId,
-            title: ch.title,
-            chapter_number: parseChapterNumber(ch.title),
-            html: chHtml,
-            hidden_classes: [],
-            is_full_page: true,
-          });
-          if (i < newChaps.length - 1) await sleep(800);
-        }
-
-        if (blocked) {
-          summary.needsVisit.push(story.title);
-          await notify(
-            `visit_${story.fiction_id}`,
-            "Royal Roader: Visit needed",
-            `Royal Road paused background fetch for "${story.title}". Click to open in a tab.`,
-            story.url
-          );
-          continue;
-        }
-
-        const res = await apiJson(cfg, "/api/ingest/chapters", {
-          method: "POST",
-          body: JSON.stringify({
-            story_url: story.url,
-            title: story.title,
-            author: story.author || "",
-            exclude_author_notes: Boolean(story.exclude_author_notes),
-            update_tracker: true,
-            chapters: fetched,
-          }),
-        });
-        summary.exported.push(res.output_filename);
-        await notify(
-          `ok_${story.fiction_id}`,
-          "Royal Roader: New EPUB Ready",
-          `${res.output_filename} dropped into Grimmory Bookdrop.`,
-          cfg.serverUrl
-        );
-      } catch (err) {
-        summary.errors.push(`${story.title}: ${err?.message || String(err)}`);
+      const res = await checkSingleStory(cfg, story);
+      summary.results.push(res);
+      if (res.status === "exported") {
+        summary.exported.push(res.outputFilename);
+      } else if (res.status === "needs_visit") {
+        summary.needsVisit.push(res.storyTitle);
+      } else if (res.status === "error") {
+        summary.errors.push(`${res.storyTitle}: ${res.message}`);
       }
     }
   } catch (err) {
@@ -269,7 +358,7 @@ ext.runtime.onStartup.addListener(() => {
 });
 
 ext.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes.bgEnabled || changes.bgIntervalMinutes)) {
+  if (area === "local" && (changes.serverUrl || changes.bgEnabled || changes.bgIntervalMinutes)) {
     reconcileAlarm();
   }
 });
@@ -291,6 +380,10 @@ ext.notifications.onClicked.addListener(async (notifId) => {
 ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "RUN_BG_CHECK_NOW") {
     runBackgroundCheck().then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "RUN_BG_CHECK_STORY") {
+    runSingleStoryCheck(msg.storyId).then(sendResponse);
     return true;
   }
   return false;

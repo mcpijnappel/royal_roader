@@ -633,9 +633,13 @@ async def download_extension_zip(
             rel = path.relative_to(ext_dir).as_posix()
             if rel == "config.json" or rel.startswith("."):
                 continue
-            if rel == "manifest.json" and browser == "firefox":
+            if rel == "manifest.json":
                 manifest = json.loads(path.read_text(encoding="utf-8"))
-                manifest["background"] = {"scripts": ["background.js"]}
+                if browser == "firefox":
+                    manifest["background"] = {"scripts": ["background.js"]}
+                else:
+                    manifest.pop("browser_specific_settings", None)
+                    manifest["background"] = {"service_worker": "background.js"}
                 zf.writestr("manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
                 continue
             zf.write(path, arcname=rel)

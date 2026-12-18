@@ -250,8 +250,13 @@ def test_ingest_chapters_and_extension_download(isolated_env, monkeypatch):
             assert cfg["requiresToken"] is False
             chrome_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             assert chrome_manifest["background"] == {"service_worker": "background.js"}
+            assert "browser_specific_settings" not in chrome_manifest
+            assert chrome_manifest["host_permissions"] == [
+                "https://www.royalroad.com/*",
+                "https://royalroad.com/*",
+            ]
 
-        # Firefox download uses background.scripts instead of service_worker
+        # Firefox download uses background.scripts and AMO data_collection_permissions
         dl_ff = client.get("/api/extension/download?browser=firefox")
         assert dl_ff.status_code == 200
         ff_zip = isolated_env["data_dir"] / "ext_ff.zip"
@@ -259,6 +264,9 @@ def test_ingest_chapters_and_extension_download(isolated_env, monkeypatch):
         with zipfile.ZipFile(ff_zip, "r") as zf:
             ff_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             assert ff_manifest["background"] == {"scripts": ["background.js"]}
+            assert ff_manifest["browser_specific_settings"]["gecko"][
+                "data_collection_permissions"
+            ] == {"required": ["none"]}
 
         # Ingest a chapter without API token configured -> auto-tracks story & writes EPUB
         ingest = client.post(

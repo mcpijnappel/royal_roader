@@ -9,6 +9,8 @@
   --accent-hover: #2563eb;
   --ok-bg: rgba(34, 197, 94, 0.16);
   --ok-text: #6ee7b7;
+  --warn-bg: rgba(245, 158, 11, 0.16);
+  --warn-text: #fcd34d;
   --err-bg: rgba(239, 68, 68, 0.18);
   --err-text: #fca5a5;
 }
@@ -17,7 +19,7 @@
 
 body {
   margin: 0;
-  width: 350px;
+  width: 360px;
   padding: 12px;
   background: var(--bg);
   color: var(--text);
@@ -62,6 +64,14 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.card-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
 }
 
 .hidden { display: none !important; }
@@ -130,7 +140,7 @@ select {
 }
 
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.btn-sm { width: auto; padding: 6px 10px; }
+.btn-sm { width: auto; padding: 5px 9px; font-size: 11px; }
 .btn-primary { background: var(--accent); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-secondary { background: var(--surface-2); color: var(--text); border-color: var(--border); }
@@ -154,6 +164,7 @@ select {
 }
 
 .banner-ok { background: var(--ok-bg); color: var(--ok-text); }
+.banner-warn { background: var(--warn-bg); color: var(--warn-text); }
 .banner-err { background: var(--err-bg); color: var(--err-text); }
 
 .summary-line {
@@ -174,10 +185,55 @@ select {
   gap: 6px;
 }
 
-.queue-header {
+.queue-header,
+.tracked-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.tracked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.tracked-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.tracked-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.tracked-name {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tracked-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tracked-btns {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .btn-link {
