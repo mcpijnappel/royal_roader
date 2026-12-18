@@ -44,6 +44,10 @@ def test_health_crud_and_settings(isolated_env):
         assert f"/static/app.js?v={main.ASSET_VERSION}" in ui_res.text
         assert f"/static/style.css?v={main.ASSET_VERSION}" in ui_res.text
 
+        privacy_res = client.get("/privacy")
+        assert privacy_res.status_code == 200
+        assert "Privacy Policy" in privacy_res.text
+
         # Create a story
         create_res = client.post(
             "/api/stories",

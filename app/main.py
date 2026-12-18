@@ -199,6 +199,41 @@ async def index(request: Request) -> HTMLResponse:
     )
 
 
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy_policy() -> HTMLResponse:
+    html_doc = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Royal Roader</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f141b; color: #e6edf5; line-height: 1.6; max-width: 720px; margin: 40px auto; padding: 0 20px; }
+    h1, h2 { color: #ffffff; }
+    a { color: #60a5fa; }
+    code { background: #1f2936; padding: 2px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Privacy Policy — Royal Roader Browser Extension</h1>
+  <p><strong>Last updated:</strong> December 2026</p>
+  <p><strong>Royal Roader — Send to Grimmory</strong> is a companion browser extension for a user-controlled, self-hosted Royal Roader server.</p>
+  <h2>Data Collected &amp; Transmitted</h2>
+  <ul>
+    <li>The extension does not collect, sell, rent, or transmit data to the developer or any third-party analytics, tracking, or advertising service.</li>
+    <li>When you click Send/Check (or enable optional periodic checks), the extension reads chapter/story content from <code>royalroad.com</code> using your browser session and sends it exclusively to the self-hosted Royal Roader server URL you configured.</li>
+  </ul>
+  <h2>Local Storage</h2>
+  <p>Settings are stored locally in your browser (<code>storage.local</code>): server URL, optional API token, author-note preference, optional background check interval, temporary chapter queue, and recent check summary.</p>
+  <h2>Removing Your Data</h2>
+  <p>Uninstalling the extension immediately removes all locally stored settings and queued items.</p>
+  <h2>Contact</h2>
+  <p>Issues &amp; source: <a href="https://github.com/mcpijnappel/royal_roader">github.com/mcpijnappel/royal_roader</a></p>
+</body>
+</html>"""
+    return HTMLResponse(content=html_doc)
+
+
 async def _sse_event_stream(request: Request):
     async with events.subscribe() as queue:
         yield ": connected\n\n"
