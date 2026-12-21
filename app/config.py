@@ -21,6 +21,18 @@ GRIMMORY_USERNAME = os.environ.get("GRIMMORY_USERNAME", "").strip()
 GRIMMORY_PASSWORD = os.environ.get("GRIMMORY_PASSWORD", "").strip()
 GRIMMORY_SHELF_NAME = os.environ.get("GRIMMORY_SHELF_NAME", "Kobo").strip() or "Kobo"
 
+ENABLE_SERVER_SCHEDULER = os.environ.get("ENABLE_SERVER_SCHEDULER", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
+
+def is_server_scheduler_enabled() -> bool:
+    """Return True only when server-side FanFicFare scheduling is explicitly enabled."""
+    return bool(ENABLE_SERVER_SCHEDULER)
+
 
 def get_api_token() -> str:
     """Return configured API token if set, else empty string."""

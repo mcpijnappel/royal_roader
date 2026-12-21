@@ -38,6 +38,11 @@ async def _run_scheduled_story(story_id: int) -> None:
 
 def start_scheduler() -> None:
     """Create and start the AsyncIOScheduler if not already running."""
+    if not config.is_server_scheduler_enabled():
+        logger.info(
+            "Server-side scheduler disabled (set ENABLE_SERVER_SCHEDULER=true to enable)."
+        )
+        return
     global _scheduler
     if _scheduler is None:
         _scheduler = AsyncIOScheduler(timezone=_get_timezone())
@@ -62,6 +67,9 @@ def sync_jobs_from_db() -> None:
     for job in _scheduler.get_jobs():
         if job.id.startswith("story_sync_"):
             job.remove()
+
+    if not config.is_server_scheduler_enabled():
+        return
 
     tz = _get_timezone()
     for story in db.list_stories():

@@ -44,7 +44,7 @@
     <section class="panel">
       <div class="panel-header">
         <h2>Recent Sync History</h2>
-        <button id="btn-refresh-runs" class="btn btn-small btn-secondary" type="button">Refresh</button>
+        <button id="btn-refresh-runs" class="btn btn-small btn-secondary hidden" type="button">Refresh</button>
       </div>
       <div class="table-wrap">
         <table class="history-table">
@@ -226,19 +226,17 @@
   <dialog id="settings-modal" class="modal">
     <form id="settings-form" method="dialog" class="modal-card modal-wide">
       <div class="modal-header">
-        <h3>FanFicFare &amp; Kobo E-Ink Settings</h3>
+        <h3>Kobo E-Ink &amp; Grimmory Settings</h3>
         <button type="button" class="icon-btn" data-close="settings-modal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="grid-2">
-          <label class="field">
-            <span>Polite Fetch Delay (seconds between chapters)</span>
-            <input id="settings-delay" type="number" min="0" max="60" step="0.5" value="2" />
-          </label>
-          <div class="field">
-            <span>Bookdrop Directory</span>
-            <div id="settings-output-status" class="status-box"></div>
-          </div>
+        <label class="field hidden">
+          <span>Polite Fetch Delay (seconds between chapters)</span>
+          <input id="settings-delay" type="number" min="0" max="60" step="0.5" value="2" />
+        </label>
+        <div class="field">
+          <span>Bookdrop Directory</span>
+          <div id="settings-output-status" class="status-box"></div>
         </div>
 
         <label class="field">
@@ -249,7 +247,7 @@
           <textarea id="settings-css" rows="10" spellcheck="false"></textarea>
         </label>
 
-        <label class="field">
+        <label class="field hidden">
           <span>Extra <code>personal.ini</code> Overrides (optional)</span>
           <textarea id="settings-extra-ini" rows="4" spellcheck="false" placeholder="[www.royalroad.com]&#10;remove_spoilers: true"></textarea>
         </label>
@@ -290,7 +288,7 @@
           </div>
         </details>
 
-        <details class="preview-details">
+        <details class="preview-details hidden">
           <summary>Generated <code>personal.ini</code> Preview</summary>
           <pre id="settings-ini-preview" class="logs-pre"></pre>
         </details>

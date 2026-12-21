@@ -115,6 +115,19 @@ function renderStories() {
         ? '<span class="pill pill-muted">Notes stripped</span>'
         : '<span class="pill pill-warn">Notes kept</span>';
       const pausedBadge = s.enabled ? "" : '<span class="pill pill-muted">Paused</span>';
+      const showLatest = liveLatest !== "—" && liveLatest !== lastCh;
+      const isStaleServer403 =
+        !running &&
+        s.last_status === "error" &&
+        /HTTP Error in FFF.*403|403 Client Error: Forbidden/i.test(s.last_error || "");
+      const displayStatus = running
+        ? "running"
+        : isStaleServer403
+        ? s.last_chapter_number != null || s.last_chapter_index != null
+          ? "ok"
+          : "idle"
+        : s.last_status;
+      const displayError = isStaleServer403 ? "" : s.last_error;
 
       return `
         <article class="story-card">
@@ -122,16 +135,16 @@ function renderStories() {
             <div class="story-title-row">
               <a class="story-title" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
               ${s.author ? `<span class="story-author">by ${esc(s.author)}</span>` : ""}
-              ${statusPill(running ? "running" : s.last_status)}
+              ${statusPill(displayStatus)}
               ${notesBadge}
               ${pausedBadge}
             </div>
             <div class="story-meta">
               <span>Last synced: <strong>${esc(lastCh)}</strong>${s.last_chapter_title ? ` (${esc(s.last_chapter_title)})` : ""}</span>
-              <span>Latest known: <strong>${esc(liveLatest)}</strong></span>
+              ${showLatest ? `<span>Latest known: <strong>${esc(liveLatest)}</strong></span>` : ""}
               <span>Last checked: <strong>${esc(formatDate(s.last_checked_at))}</strong></span>
             </div>
-            ${s.last_error ? `<div class="story-error">${esc(s.last_error)}</div>` : ""}
+            ${displayError ? `<div class="story-error">${esc(displayError)}</div>` : ""}
           </div>
           <div class="story-actions">
             <button class="btn btn-primary btn-small hidden" data-action="sync" data-id="${s.id}" ${running ? "disabled" : ""}>

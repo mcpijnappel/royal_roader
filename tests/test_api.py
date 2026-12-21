@@ -66,7 +66,7 @@ def test_health_crud_and_settings(isolated_env):
         assert create_res.status_code == 201
         story = create_res.json()
         assert story["fiction_id"] == "36735"
-        assert story["next_run_at"] is not None
+        assert story["next_run_at"] is None
 
         # Duplicate fiction ID rejected
         dup_res = client.post(
@@ -104,6 +104,33 @@ def test_health_crud_and_settings(isolated_env):
         del_res = client.delete(f"/api/stories/{story['id']}")
         assert del_res.status_code == 200
         assert client.get("/api/stories").json() == []
+
+
+def test_server_scheduler_opt_in(isolated_env, monkeypatch):
+    monkeypatch.setattr(config, "ENABLE_SERVER_SCHEDULER", True)
+    with TestClient(main.app) as client:
+        create_res = client.post(
+            "/api/stories",
+            json={
+                "url": "https://www.royalroad.com/fiction/36735/the-primal-hunter",
+                "title": "The Primal Hunter",
+                "author": "Zogarth",
+                "schedule_type": "weekly",
+                "schedule_day": 5,
+                "schedule_hour": 7,
+                "schedule_minute": 30,
+            },
+        )
+        assert create_res.status_code == 201
+        story = create_res.json()
+        assert story["next_run_at"] is not None
+
+        upd_res = client.put(
+            f"/api/stories/{story['id']}",
+            json={"schedule_type": "manual"},
+        )
+        assert upd_res.status_code == 200
+        assert upd_res.json()["next_run_at"] is None
 
 
 def test_incremental_sync_exports_epub_and_preserves_tracker_on_error(isolated_env):
