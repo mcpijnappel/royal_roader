@@ -114,6 +114,7 @@ function renderStories() {
       const notesBadge = s.exclude_author_notes
         ? '<span class="pill pill-muted">Notes stripped</span>'
         : '<span class="pill pill-warn">Notes kept</span>';
+      const pausedBadge = s.enabled ? "" : '<span class="pill pill-muted">Paused</span>';
 
       return `
         <article class="story-card">
@@ -123,21 +124,20 @@ function renderStories() {
               ${s.author ? `<span class="story-author">by ${esc(s.author)}</span>` : ""}
               ${statusPill(running ? "running" : s.last_status)}
               ${notesBadge}
+              ${pausedBadge}
             </div>
             <div class="story-meta">
               <span>Last synced: <strong>${esc(lastCh)}</strong>${s.last_chapter_title ? ` (${esc(s.last_chapter_title)})` : ""}</span>
               <span>Latest known: <strong>${esc(liveLatest)}</strong></span>
-              <span>Schedule: <strong>${esc(formatSchedule(s))}</strong></span>
-              ${s.next_run_at ? `<span>Next check: <strong>${esc(formatDate(s.next_run_at))}</strong></span>` : ""}
               <span>Last checked: <strong>${esc(formatDate(s.last_checked_at))}</strong></span>
             </div>
             ${s.last_error ? `<div class="story-error">${esc(s.last_error)}</div>` : ""}
           </div>
           <div class="story-actions">
-            <button class="btn btn-primary btn-small" data-action="sync" data-id="${s.id}" ${running ? "disabled" : ""}>
+            <button class="btn btn-primary btn-small hidden" data-action="sync" data-id="${s.id}" ${running ? "disabled" : ""}>
               ${running ? "Syncing..." : "Check / Fetch Now"}
             </button>
-            <button class="btn btn-secondary btn-small" data-action="range" data-id="${s.id}" ${running ? "disabled" : ""}>
+            <button class="btn btn-secondary btn-small hidden" data-action="range" data-id="${s.id}" ${running ? "disabled" : ""}>
               Custom Range
             </button>
             <button class="btn btn-secondary btn-small" data-action="edit" data-id="${s.id}">
@@ -251,7 +251,7 @@ function openStoryModal(story = null) {
   } else {
     document.getElementById("story-modal-title").textContent = "Add Royal Road Story";
     document.getElementById("story-id").value = "";
-    document.getElementById("story-schedule-type").value = "weekly";
+    document.getElementById("story-schedule-type").value = "manual";
     document.getElementById("story-schedule-day").value = "5";
     document.getElementById("story-schedule-time").value = "06:00";
     document.getElementById("story-min-chapters").value = "1";

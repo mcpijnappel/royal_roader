@@ -20,7 +20,7 @@
         <span id="bookdrop-badge" class="pill pill-muted" title="Bookdrop folder: {{ output_dir }}">
           Bookdrop: checking...
         </span>
-        <button id="btn-sync-all" class="btn btn-secondary" type="button">Check All Now</button>
+        <button id="btn-sync-all" class="btn btn-secondary hidden" type="button">Check All Now</button>
         <button id="btn-extension" class="btn btn-secondary" type="button">Get Extension</button>
         <button id="btn-settings" class="btn btn-secondary" type="button">Settings</button>
         <button id="btn-add-story" class="btn btn-primary" type="button">+ Add Story</button>
@@ -81,7 +81,7 @@
           <span>Royal Road Story URL</span>
           <div class="input-row">
             <input id="story-url" type="url" required placeholder="https://www.royalroad.com/fiction/36049/the-primal-hunter" />
-            <button id="btn-inspect-url" class="btn btn-secondary" type="button">Inspect URL</button>
+            <button id="btn-inspect-url" class="btn btn-secondary hidden" type="button">Inspect URL</button>
           </div>
         </label>
 
@@ -111,7 +111,7 @@
           </label>
         </div>
 
-        <div class="grid-3">
+        <div class="grid-3 hidden">
           <label class="field">
             <span>Schedule</span>
             <select id="story-schedule-type">
@@ -145,7 +145,7 @@
           </label>
           <label class="checkbox-label">
             <input id="story-enabled" type="checkbox" checked />
-            <span>Enable scheduled checks</span>
+            <span>Include in extension checks</span>
           </label>
         </div>
       </div>
