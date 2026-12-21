@@ -233,3 +233,29 @@ def test_main_uses_service_account_without_oauth_vars(tmp_path: Path, monkeypatc
     mock_oauth.assert_not_called()
     mock_upload.assert_called_once_with("sa-tok", "pub-123", "ext-456", zip_path)
     mock_publish.assert_called_once_with("sa-tok", "pub-123", "ext-456")
+
+
+def test_main_skips_when_another_version_pending_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    _set_required_env(monkeypatch)
+    zip_path = _make_chrome_zip(tmp_path / "chrome.zip", version="1.1.1")
+
+    status = {
+        "submittedItemRevisionStatus": {
+            "state": "PENDING_REVIEW",
+            "distributionChannels": [{"crxVersion": "1.1.0"}],
+        }
+    }
+    with (
+        patch.object(publish_chrome, "get_access_token", return_value="tok"),
+        patch.object(publish_chrome, "fetch_item_status", return_value=status),
+        patch.object(publish_chrome, "upload_package") as mock_upload,
+        patch.object(publish_chrome, "publish_item") as mock_publish,
+    ):
+        rc = publish_chrome.main(["--zip", str(zip_path)])
+
+    assert rc == 0
+    mock_upload.assert_not_called()
+    mock_publish.assert_not_called()
+    assert "pending review" in capsys.readouterr().out

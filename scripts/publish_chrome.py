@@ -218,6 +218,21 @@ def extract_known_versions(status_payload: dict[str, Any] | None) -> set[str]:
     return versions
 
 
+def has_pending_submission(status_payload: dict[str, Any] | None) -> bool:
+    if not isinstance(status_payload, dict):
+        return False
+    submitted = status_payload.get("submittedItemRevisionStatus")
+    if not isinstance(submitted, dict):
+        return False
+    state = str(submitted.get("state") or "").strip().upper()
+    if state in ("PENDING_REVIEW", "STAGED"):
+        return True
+    channels = submitted.get("distributionChannels")
+    return isinstance(channels, list) and any(
+        isinstance(c, dict) and c.get("crxVersion") for c in channels
+    )
+
+
 def upload_package(
     access_token: str,
     publisher_id: str,
@@ -353,6 +368,13 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Chrome Web Store already has v{version} (published or pending review); "
                 "skipping upload."
+            )
+            return 0
+
+        if has_pending_submission(status) and not args.force:
+            print(
+                "Chrome Web Store currently has a submission pending review; "
+                "skipping upload until review finishes."
             )
             return 0
 

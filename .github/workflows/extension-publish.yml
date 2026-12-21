@@ -83,6 +83,8 @@ jobs:
   publish-firefox:
     needs: package
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
 
@@ -97,11 +99,13 @@ jobs:
           path: dist
 
       - name: Sign unlisted Firefox extension (AMO)
+        id: sign
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
           EXT_VERSION: ${{ needs.package.outputs.version }}
         run: |
+          echo "signed=false" >> "$GITHUB_OUTPUT"
           if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
             echo "AMO_JWT_ISSUER / AMO_JWT_SECRET not configured — skipping Firefox AMO signing."
             exit 0
@@ -136,6 +140,7 @@ jobs:
           SIGNED_XPI="$(find dist/firefox-signed -maxdepth 1 -type f -name '*.xpi' | head -n 1)"
           if [ -n "$SIGNED_XPI" ]; then
             cp "$SIGNED_XPI" dist/firefox-signed/royal-roader-firefox-signed.xpi
+            echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Copied stable release asset: dist/firefox-signed/royal-roader-firefox-signed.xpi"
           fi
 
@@ -147,7 +152,7 @@ jobs:
           if-no-files-found: ignore
 
   release-assets:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || needs.publish-firefox.outputs.signed == 'true'
     needs: [package, publish-chrome, publish-firefox]
     runs-on: ubuntu-latest
     permissions:
@@ -161,9 +166,15 @@ jobs:
       - name: Attach extension assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXT_VERSION: ${{ needs.package.outputs.version }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" release-files/* --clobber
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_NAME="$GITHUB_REF_NAME"
           else
-            gh release create "$GITHUB_REF_NAME" release-files/* --generate-notes
+            TAG_NAME="v${EXT_VERSION}"
+          fi
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-files/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG_NAME" release-files/* --target "$GITHUB_SHA" --title "Royal Roader ${TAG_NAME}" --generate-notes --repo "$GITHUB_REPOSITORY"
           fi
