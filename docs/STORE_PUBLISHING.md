@@ -50,3 +50,47 @@ Outputs:
 7. Install the `.xpi` permanently in Firefox Desktop (`about:addons` → gear → **Install Add-on From File…**) or share/install on Firefox for Android.
 
 *(Note: `manifest.json` already includes `browser_specific_settings.gecko.data_collection_permissions: { "required": ["none"] }`, which Mozilla made mandatory for new AMO submissions.)*
+
+---
+
+## 3. Automated Publishing (GitHub Actions)
+
+This repository includes two workflows:
+- [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml) — tests, builds, and pushes multi-arch Docker images to `ghcr.io/mcpijnappel/royal_roader` automatically on pushes to `main` and `v*` tags.
+- [`.github/workflows/extension-publish.yml`](../.github/workflows/extension-publish.yml) — packages both browser ZIPs, publishes updates to **Chrome Web Store** (via [scripts/publish_chrome.py](../scripts/publish_chrome.py), API v2) and signs unlisted **Mozilla AMO** `.xpi` builds via `web-ext sign` whenever `extension/**` changes on `main`, on `v*` tags, or manually via **Actions → Build & Publish Browser Extensions → Run workflow** (supports a `chrome_dry_run` toggle).
+
+On `v*` tags, the workflow also attaches the Chrome ZIP, Firefox ZIP, and signed Firefox `.xpi` directly to the GitHub Release.
+
+### GitHub Secrets to Configure
+
+Add these under **Repo → Settings → Secrets and variables → Actions → New repository secret**:
+
+#### Docker / GHCR (no setup needed)
+Uses the built-in `GITHUB_TOKEN` automatically.
+
+#### Mozilla AMO (works on the very first push)
+Create API keys at [addons.mozilla.org/developers/addon/api/key/](https://addons.mozilla.org/developers/addon/api/key/) and add:
+- `AMO_JWT_ISSUER` — JWT issuer (API key)
+- `AMO_JWT_SECRET` — JWT secret
+
+Signed `.xpi` files appear in the Actions run artifacts (`firefox-signed-xpi`) and on GitHub Releases for `v*` tags. If a version was already signed on AMO, the job logs a notice and exits cleanly.
+
+#### Chrome Web Store API v2 (auto-updates after one-time manual upload)
+Chrome's API cannot create a brand-new item, so perform the **first upload manually** in the Chrome Web Store Developer Dashboard (step 1 above) to get your `CHROME_EXTENSION_ID`. After that, every new version pushed to `main` (or tagged `v*`) uploads and submits automatically:
+
+1. **Dashboard IDs**:
+   - `CHROME_PUBLISHER_ID` — Developer Dashboard → **Account Settings** → **Publisher ID** (UUID)
+   - `CHROME_EXTENSION_ID` — the 32-character ID of your uploaded extension
+2. **OAuth credentials** (Google Cloud Console):
+   - Enable the **Chrome Web Store API** in your Google Cloud project.
+   - Configure the OAuth consent screen (External, add your Google account as a Test User if in Testing mode — note: Testing mode refresh tokens expire after 7 days; publish the app or use Internal/Production for permanent tokens).
+   - Create an **OAuth 2.0 Client ID** (type: **Web application**), add `https://developers.google.com/oauthplayground` as an authorized redirect URI, and save:
+     - `CHROME_CLIENT_ID`
+     - `CHROME_CLIENT_SECRET`
+3. **Refresh token** (OAuth 2.0 Playground):
+   - Open [developers.google.com/oauthplayground](https://developers.google.com/oauthplayground/), click the gear icon → check **Use your own OAuth credentials** → enter your Client ID & Client Secret.
+   - Authorize scope `https://www.googleapis.com/auth/chromewebstore`.
+   - Click **Exchange authorization code for tokens** and save:
+     - `CHROME_REFRESH_TOKEN`
+
+> Any store whose secrets are not configured yet is **safely skipped** with a log message instead of failing the workflow. Remember to bump `"version"` in `extension/manifest.json` for each new store release.

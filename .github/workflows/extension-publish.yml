@@ -1,0 +1,162 @@
+name: Build & Publish Browser Extensions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "extension/**"
+      - "scripts/package_extensions.py"
+      - "scripts/publish_chrome.py"
+      - ".github/workflows/extension-publish.yml"
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      chrome_dry_run:
+        description: "Chrome Web Store dry run (check auth & status without uploading)"
+        type: boolean
+        default: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Package Chrome and Firefox ZIPs
+        run: python3 scripts/package_extensions.py
+
+      - name: Read extension version
+        id: meta
+        run: |
+          VERSION="$(python3 -c 'import json; print(json.load(open("extension/manifest.json", encoding="utf-8"))["version"])')"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Packaged version: ${VERSION}"
+
+      - name: Upload extension ZIP artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-zips
+          path: |
+            dist/royal-roader-chrome-v*.zip
+            dist/royal-roader-firefox-v*.zip
+
+  publish-chrome:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download extension ZIP artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: extension-zips
+          path: dist
+
+      - name: Publish to Chrome Web Store (API v2)
+        env:
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          EXT_VERSION: ${{ needs.package.outputs.version }}
+          CHROME_DRY_RUN: ${{ inputs.chrome_dry_run || false }}
+        run: |
+          ARGS=(--zip "dist/royal-roader-chrome-v${EXT_VERSION}.zip" --skip-if-unconfigured)
+          if [ "$CHROME_DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          python3 scripts/publish_chrome.py "${ARGS[@]}"
+
+  publish-firefox:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Download extension ZIP artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: extension-zips
+          path: dist
+
+      - name: Sign unlisted Firefox extension (AMO)
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          EXT_VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "AMO_JWT_ISSUER / AMO_JWT_SECRET not configured — skipping Firefox AMO signing."
+            exit 0
+          fi
+
+          rm -rf dist/firefox-unpacked dist/firefox-signed
+          mkdir -p dist/firefox-unpacked dist/firefox-signed
+          unzip -q "dist/royal-roader-firefox-v${EXT_VERSION}.zip" -d dist/firefox-unpacked
+
+          LOG_FILE="$(mktemp)"
+          set +e
+          npx --yes web-ext sign \
+            --source-dir dist/firefox-unpacked \
+            --artifacts-dir dist/firefox-signed \
+            --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" \
+            --api-secret "$AMO_JWT_SECRET" 2>&1 | tee "$LOG_FILE"
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RC" -ne 0 ]; then
+            if grep -qi "already exists" "$LOG_FILE"; then
+              echo "Version already signed on AMO; skipping."
+              rm -f "$LOG_FILE"
+              exit 0
+            fi
+            rm -f "$LOG_FILE"
+            exit "$RC"
+          fi
+          rm -f "$LOG_FILE"
+
+      - name: Upload signed Firefox XPI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-signed-xpi
+          path: dist/firefox-signed/*.xpi
+          if-no-files-found: ignore
+
+  release-assets:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [package, publish-chrome, publish-firefox]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Attach extension assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-files/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-files/* --generate-notes
+          fi
