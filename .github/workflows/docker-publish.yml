@@ -65,6 +65,17 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
+      - name: Resolve Chrome Web Store URL
+        id: cws
+        env:
+          CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+        run: |
+          if [ -n "$CHROME_EXTENSION_ID" ]; then
+            echo "url=https://chromewebstore.google.com/detail/${CHROME_EXTENSION_ID}" >> "$GITHUB_OUTPUT"
+          else
+            echo "url=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push multi-arch image
         uses: docker/build-push-action@v6
         with:
@@ -73,5 +84,7 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            CHROME_STORE_URL=${{ steps.cws.outputs.url }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
