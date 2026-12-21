@@ -195,6 +195,9 @@ async def index(request: Request) -> HTMLResponse:
             "output_dir": str(config.OUTPUT_DIR),
             "tz": config.TZ,
             "asset_version": ASSET_VERSION,
+            "chrome_store_url": config.CHROME_STORE_URL,
+            "firefox_xpi_url": config.FIREFOX_XPI_URL,
+            "extension_releases_url": config.EXTENSION_RELEASES_URL,
         },
     )
 

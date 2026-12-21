@@ -614,7 +614,32 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("btn-add-story").addEventListener("click", () => openStoryModal(null));
   document.getElementById("btn-extension").addEventListener("click", () => {
+    const urlInput = document.getElementById("ext-server-url-copy");
+    if (urlInput) {
+      urlInput.value = window.location.origin;
+    }
     document.getElementById("extension-modal").showModal();
+  });
+
+  document.getElementById("btn-copy-server-url").addEventListener("click", async () => {
+    const urlInput = document.getElementById("ext-server-url-copy");
+    const val = urlInput?.value || window.location.origin;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(val);
+      } else if (urlInput) {
+        urlInput.focus();
+        urlInput.select();
+        document.execCommand("copy");
+      }
+      showToast("Server URL copied");
+    } catch {
+      if (urlInput) {
+        urlInput.focus();
+        urlInput.select();
+      }
+      showToast("Select and copy the URL manually", "err");
+    }
   });
   document.getElementById("btn-settings").addEventListener("click", openSettingsModal);
   document.getElementById("btn-refresh-runs").addEventListener("click", refreshAll);

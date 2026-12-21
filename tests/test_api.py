@@ -133,6 +133,25 @@ def test_server_scheduler_opt_in(isolated_env, monkeypatch):
         assert upd_res.json()["next_run_at"] is None
 
 
+def test_index_extension_store_links(isolated_env, monkeypatch):
+    monkeypatch.setattr(config, "CHROME_STORE_URL", "")
+    with TestClient(main.app) as client:
+        res_default = client.get("/")
+        assert res_default.status_code == 200
+        assert "royal-roader-firefox-signed.xpi" in res_default.text
+        assert "Chrome Web Store (In Review)" in res_default.text
+        assert 'id="ext-server-url-copy"' in res_default.text
+
+    store_url = "https://chromewebstore.google.com/detail/royal-roader/abcdefghijklmnopqrstuvwxyzabcdef"
+    monkeypatch.setattr(config, "CHROME_STORE_URL", store_url)
+    with TestClient(main.app) as client:
+        res_live = client.get("/")
+        assert res_live.status_code == 200
+        assert store_url in res_live.text
+        assert "Install from Chrome Web Store" in res_live.text
+        assert "Chrome Web Store (In Review)" not in res_live.text
+
+
 def test_incremental_sync_exports_epub_and_preserves_tracker_on_error(isolated_env):
     db.init_db()
     story = db.create_story(

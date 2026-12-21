@@ -314,34 +314,75 @@
       </div>
       <div class="modal-body">
         <p style="margin: 0;">
-          Download the pre-configured browser extension ZIP. Your current Royal Roader URL is baked into
-          <code>config.json</code> inside the archive so you can send Royal Road chapters directly from your browser
-          to Grimmory's Bookdrop in 1 click, or enable optional background auto-checks (in the extension's ⚙ menu)
-          while your browser stays open.
+          Install the signed browser extension to send Royal Road chapters straight to Grimmory in 1 click,
+          check tracked stories from any tab, or enable optional background auto-checks (in the extension's ⚙ menu).
         </p>
+
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-          <a href="/api/extension/download?browser=chrome" class="btn btn-primary" style="display: inline-block; text-decoration: none;">
-            Download for Chrome / Brave / Edge (.zip)
+          {% if chrome_store_url %}
+          <a href="{{ chrome_store_url }}" target="_blank" rel="noopener" class="btn btn-primary" style="display: inline-block; text-decoration: none;">
+            Install from Chrome Web Store
           </a>
-          <a href="/api/extension/download?browser=firefox" class="btn btn-secondary" style="display: inline-block; text-decoration: none;">
-            Download for Firefox (.zip)
+          {% else %}
+          <button type="button" class="btn btn-primary" disabled title="Chrome Web Store review in progress">
+            Chrome Web Store (In Review)
+          </button>
+          {% endif %}
+          {% if firefox_xpi_url %}
+          <a href="{{ firefox_xpi_url }}" target="_blank" rel="noopener" class="btn btn-secondary" style="display: inline-block; text-decoration: none;">
+            Install for Firefox (.xpi)
           </a>
+          {% endif %}
+          {% if extension_releases_url %}
+          <a href="{{ extension_releases_url }}" target="_blank" rel="noopener" class="btn btn-secondary" style="display: inline-block; text-decoration: none;">
+            All Releases
+          </a>
+          {% endif %}
         </div>
+
         <div class="inspect-box">
-          <strong>Chrome / Brave / Edge</strong>
-          <ol style="margin: 6px 0 0; padding-left: 18px;">
-            <li>Unzip <code>royal-roader-extension.zip</code> into a permanent folder.</li>
-            <li>Open <code>chrome://extensions</code> (or <code>brave://extensions</code>) and enable <strong>Developer mode</strong>.</li>
-            <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
+          <strong>First-time setup</strong>
+          <ol style="margin: 6px 0 8px; padding-left: 18px;">
+            <li>Install the extension above and click the <strong>Royal Roader</strong> icon in your browser toolbar.</li>
+            <li>Open <strong>⚙ Settings</strong>, paste your Server URL below, and click <strong>Save</strong>.</li>
           </ol>
+          <div class="input-row">
+            <input id="ext-server-url-copy" type="text" readonly aria-label="Royal Roader Server URL" />
+            <button id="btn-copy-server-url" class="btn btn-secondary btn-small" type="button">Copy</button>
+          </div>
         </div>
-        <div class="inspect-box">
-          <strong>Firefox (Desktop &amp; Android)</strong>
-          <ol style="margin: 6px 0 0; padding-left: 18px;">
-            <li>Open <code>about:debugging#/runtime/this-firefox</code>.</li>
-            <li>Click <strong>Load Temporary Add-on…</strong> and select <code>manifest.json</code> (or the <code>.zip</code>).</li>
-          </ol>
-        </div>
+
+        <details class="preview-details">
+          <summary>Manual / Developer ZIP Download (Unpacked)</summary>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <p class="meta-hint" style="margin: 0;">
+              Pre-configured ZIPs with your current Royal Roader URL baked into <code>config.json</code>:
+            </p>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <a href="/api/extension/download?browser=chrome" class="btn btn-secondary btn-small" style="display: inline-block; text-decoration: none;">
+                Chrome / Brave / Edge (.zip)
+              </a>
+              <a href="/api/extension/download?browser=firefox" class="btn btn-secondary btn-small" style="display: inline-block; text-decoration: none;">
+                Firefox (.zip)
+              </a>
+            </div>
+            <div class="inspect-box">
+              <strong>Chrome / Brave / Edge</strong>
+              <ol style="margin: 6px 0 0; padding-left: 18px;">
+                <li>Unzip <code>royal-roader-extension.zip</code> into a permanent folder.</li>
+                <li>Open <code>chrome://extensions</code> (or <code>brave://extensions</code>) and enable <strong>Developer mode</strong>.</li>
+                <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
+              </ol>
+            </div>
+            <div class="inspect-box">
+              <strong>Firefox (Desktop &amp; Android)</strong>
+              <ol style="margin: 6px 0 0; padding-left: 18px;">
+                <li>Open <code>about:debugging#/runtime/this-firefox</code>.</li>
+                <li>Click <strong>Load Temporary Add-on…</strong> and select <code>manifest.json</code> (or the <code>.zip</code>).</li>
+              </ol>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close="extension-modal">Close</button>

@@ -133,6 +133,12 @@ jobs:
           fi
           rm -f "$LOG_FILE"
 
+          SIGNED_XPI="$(find dist/firefox-signed -maxdepth 1 -type f -name '*.xpi' | head -n 1)"
+          if [ -n "$SIGNED_XPI" ]; then
+            cp "$SIGNED_XPI" dist/firefox-signed/royal-roader-firefox-signed.xpi
+            echo "Copied stable release asset: dist/firefox-signed/royal-roader-firefox-signed.xpi"
+          fi
+
       - name: Upload signed Firefox XPI artifact
         uses: actions/upload-artifact@v4
         with:

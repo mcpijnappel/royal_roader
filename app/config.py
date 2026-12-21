@@ -34,6 +34,17 @@ def is_server_scheduler_enabled() -> bool:
     return bool(ENABLE_SERVER_SCHEDULER)
 
 
+CHROME_STORE_URL = os.environ.get("CHROME_STORE_URL", "").strip()
+FIREFOX_XPI_URL = os.environ.get(
+    "FIREFOX_XPI_URL",
+    "https://github.com/mcpijnappel/royal_roader/releases/latest/download/royal-roader-firefox-signed.xpi",
+).strip()
+EXTENSION_RELEASES_URL = os.environ.get(
+    "EXTENSION_RELEASES_URL",
+    "https://github.com/mcpijnappel/royal_roader/releases/latest",
+).strip()
+
+
 def get_api_token() -> str:
     """Return configured API token if set, else empty string."""
     return (API_TOKEN or os.environ.get("API_TOKEN", "")).strip()
