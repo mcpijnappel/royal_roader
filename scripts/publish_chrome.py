@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -17,14 +20,19 @@ from typing import Any
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_BASE = "https://chromewebstore.googleapis.com/v2"
 UPLOAD_BASE = "https://chromewebstore.googleapis.com/upload/v2"
+CWS_SCOPE = "https://www.googleapis.com/auth/chromewebstore"
+JWT_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
-REQUIRED_ENV_VARS = (
-    "CHROME_CLIENT_ID",
-    "CHROME_CLIENT_SECRET",
-    "CHROME_REFRESH_TOKEN",
+REQUIRED_ID_VARS = (
     "CHROME_PUBLISHER_ID",
     "CHROME_EXTENSION_ID",
 )
+OAUTH_ENV_VARS = (
+    "CHROME_CLIENT_ID",
+    "CHROME_CLIENT_SECRET",
+    "CHROME_REFRESH_TOKEN",
+)
+REQUIRED_ENV_VARS = REQUIRED_ID_VARS + OAUTH_ENV_VARS
 
 
 class ChromeAPIError(RuntimeError):
@@ -67,6 +75,91 @@ def read_zip_version(zip_path: Path) -> str:
     if not version:
         raise ValueError(f"manifest.json in {zip_path} is missing a 'version' field")
     return version
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def load_service_account(sa_json_or_path: str) -> dict[str, Any]:
+    raw = sa_json_or_path.strip()
+    if not raw:
+        raise ChromeAPIError("CHROME_SERVICE_ACCOUNT_JSON is empty.")
+    try:
+        if raw.startswith("{"):
+            info = json.loads(raw)
+        else:
+            info = json.loads(Path(raw).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ChromeAPIError("Failed to parse Chrome service account JSON credentials.") from exc
+    if not isinstance(info, dict) or not info.get("client_email") or not info.get("private_key"):
+        raise ChromeAPIError(
+            "Chrome service account JSON must contain 'client_email' and 'private_key'."
+        )
+    return info
+
+
+def build_service_account_jwt(
+    sa_info: dict[str, Any],
+    *,
+    scope: str = CWS_SCOPE,
+    now: int | None = None,
+) -> str:
+    issued_at = int(time.time()) if now is None else int(now)
+    token_uri = str(sa_info.get("token_uri") or TOKEN_URL)
+    header_b64 = _b64url(json.dumps({"alg": "RS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8"))
+    payload_b64 = _b64url(
+        json.dumps(
+            {
+                "iss": sa_info["client_email"],
+                "scope": scope,
+                "aud": token_uri,
+                "iat": issued_at,
+                "exp": issued_at + 3600,
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+
+    with tempfile.TemporaryDirectory(prefix="rr_cws_jwt_") as tmp_dir:
+        key_path = Path(tmp_dir) / "sa.pem"
+        fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(str(sa_info["private_key"]))
+        try:
+            proc = subprocess.run(
+                ["openssl", "dgst", "-sha256", "-sign", str(key_path)],
+                input=signing_input,
+                capture_output=True,
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise ChromeAPIError("Failed to sign service account JWT using openssl.") from exc
+
+    return f"{header_b64}.{payload_b64}.{_b64url(proc.stdout)}"
+
+
+def get_access_token_from_service_account(sa_json_or_path: str) -> str:
+    sa_info = load_service_account(sa_json_or_path)
+    token_uri = str(sa_info.get("token_uri") or TOKEN_URL)
+    assertion = build_service_account_jwt(sa_info)
+    form = urllib.parse.urlencode(
+        {
+            "grant_type": JWT_GRANT_TYPE,
+            "assertion": assertion,
+        }
+    ).encode("utf-8")
+    payload = _http_json(
+        token_uri,
+        method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        data=form,
+    )
+    token = str(payload.get("access_token") or "").strip()
+    if not token:
+        raise ChromeAPIError(f"Service account OAuth response missing access_token: {payload}")
+    return token
 
 
 def get_access_token(client_id: str, client_secret: str, refresh_token: str) -> str:
@@ -211,18 +304,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
-    missing = [name for name in REQUIRED_ENV_VARS if not os.environ.get(name, "").strip()]
+    missing_ids = [name for name in REQUIRED_ID_VARS if not os.environ.get(name, "").strip()]
+    sa_json = os.environ.get("CHROME_SERVICE_ACCOUNT_JSON", "").strip()
+    missing_oauth = [name for name in OAUTH_ENV_VARS if not os.environ.get(name, "").strip()]
+    has_auth = bool(sa_json) or not missing_oauth
+
+    missing: list[str] = list(missing_ids)
+    if not has_auth:
+        missing.append("CHROME_SERVICE_ACCOUNT_JSON (or CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN)")
+
     if missing:
-        msg = f"Missing Chrome Web Store env var(s): {', '.join(missing)}"
+        msg = f"Missing Chrome Web Store config: {', '.join(missing)}"
         if args.skip_if_unconfigured:
             print(f"{msg} — skipping Chrome Web Store publish.")
             return 0
         print(f"Error: {msg}", file=sys.stderr)
         return 2
 
-    client_id = os.environ["CHROME_CLIENT_ID"].strip()
-    client_secret = os.environ["CHROME_CLIENT_SECRET"].strip()
-    refresh_token = os.environ["CHROME_REFRESH_TOKEN"].strip()
     publisher_id = os.environ["CHROME_PUBLISHER_ID"].strip()
     extension_id = os.environ["CHROME_EXTENSION_ID"].strip()
 
@@ -230,7 +328,16 @@ def main(argv: list[str] | None = None) -> int:
         version = read_zip_version(args.zip)
         print(f"Preparing Chrome Web Store publish for {args.zip} (v{version})")
 
-        access_token = get_access_token(client_id, client_secret, refresh_token)
+        if sa_json:
+            print("Authenticating via CHROME_SERVICE_ACCOUNT_JSON")
+            access_token = get_access_token_from_service_account(sa_json)
+        else:
+            print("Authenticating via OAuth refresh token")
+            access_token = get_access_token(
+                os.environ["CHROME_CLIENT_ID"].strip(),
+                os.environ["CHROME_CLIENT_SECRET"].strip(),
+                os.environ["CHROME_REFRESH_TOKEN"].strip(),
+            )
         status = fetch_item_status(access_token, publisher_id, extension_id)
         known_versions = extract_known_versions(status)
         print(

@@ -61,36 +61,25 @@ This repository includes two workflows:
 
 On `v*` tags, the workflow also attaches the Chrome ZIP, Firefox ZIP, and signed Firefox `.xpi` directly to the GitHub Release.
 
-### GitHub Secrets to Configure
+### GitHub Variables & Secrets to Configure
 
-Add these under **Repo → Settings → Secrets and variables → Actions → New repository secret**:
+Configure these under **Repo → Settings → Secrets and variables → Actions**:
 
 #### Docker / GHCR (no setup needed)
 Uses the built-in `GITHUB_TOKEN` automatically.
 
-#### Mozilla AMO (works on the very first push)
-Create API keys at [addons.mozilla.org/developers/addon/api/key/](https://addons.mozilla.org/developers/addon/api/key/) and add:
-- `AMO_JWT_ISSUER` — JWT issuer (API key)
-- `AMO_JWT_SECRET` — JWT secret
+#### Repository Variables (**Variables** tab)
+- `CHROME_PUBLISHER_ID` — Developer Dashboard → **Account Settings** → **Publisher ID** (UUID)
+- `CHROME_EXTENSION_ID` — the 32-character ID of your uploaded extension *(workflow also falls back to Secrets if stored there)*
 
-Signed `.xpi` files appear in the Actions run artifacts (`firefox-signed-xpi`) and on GitHub Releases for `v*` tags. If a version was already signed on AMO, the job logs a notice and exits cleanly.
+#### Repository Secrets (**Secrets** tab)
+- **Mozilla AMO** (works on the very first push — create keys at [addons.mozilla.org/developers/addon/api/key/](https://addons.mozilla.org/developers/addon/api/key/)):
+  - `AMO_JWT_ISSUER` — JWT issuer (API key)
+  - `AMO_JWT_SECRET` — JWT secret
+- **Chrome Web Store API v2** (recommended — **Service Account JSON**, no refresh token expiry):
+  - `CHROME_SERVICE_ACCOUNT_JSON` — paste the full JSON key of the Google Cloud service account linked to your Chrome Web Store Developer account (Chrome allows 1 linked service account per publisher account, so you can reuse the one from another project).
+  - Chrome's API cannot create a brand-new item, so perform the **first upload manually** in the Developer Dashboard (step 1 above) to get your `CHROME_EXTENSION_ID`. After that, every new version pushed to `main` (or tagged `v*`) uploads and submits automatically.
 
-#### Chrome Web Store API v2 (auto-updates after one-time manual upload)
-Chrome's API cannot create a brand-new item, so perform the **first upload manually** in the Chrome Web Store Developer Dashboard (step 1 above) to get your `CHROME_EXTENSION_ID`. After that, every new version pushed to `main` (or tagged `v*`) uploads and submits automatically:
+*(Optional fallback: if you prefer user OAuth instead of a service account, omit `CHROME_SERVICE_ACCOUNT_JSON` and set `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, and `CHROME_REFRESH_TOKEN` in Secrets instead.)*
 
-1. **Dashboard IDs**:
-   - `CHROME_PUBLISHER_ID` — Developer Dashboard → **Account Settings** → **Publisher ID** (UUID)
-   - `CHROME_EXTENSION_ID` — the 32-character ID of your uploaded extension
-2. **OAuth credentials** (Google Cloud Console):
-   - Enable the **Chrome Web Store API** in your Google Cloud project.
-   - Configure the OAuth consent screen (External, add your Google account as a Test User if in Testing mode — note: Testing mode refresh tokens expire after 7 days; publish the app or use Internal/Production for permanent tokens).
-   - Create an **OAuth 2.0 Client ID** (type: **Web application**), add `https://developers.google.com/oauthplayground` as an authorized redirect URI, and save:
-     - `CHROME_CLIENT_ID`
-     - `CHROME_CLIENT_SECRET`
-3. **Refresh token** (OAuth 2.0 Playground):
-   - Open [developers.google.com/oauthplayground](https://developers.google.com/oauthplayground/), click the gear icon → check **Use your own OAuth credentials** → enter your Client ID & Client Secret.
-   - Authorize scope `https://www.googleapis.com/auth/chromewebstore`.
-   - Click **Exchange authorization code for tokens** and save:
-     - `CHROME_REFRESH_TOKEN`
-
-> Any store whose secrets are not configured yet is **safely skipped** with a log message instead of failing the workflow. Remember to bump `"version"` in `extension/manifest.json` for each new store release.
+> Signed Firefox `.xpi` files appear in the Actions run artifacts (`firefox-signed-xpi`) and on GitHub Releases for `v*` tags. If a version is already published/signed, the job logs a notice and exits cleanly. Any store whose keys aren't configured yet is **safely skipped** instead of failing the workflow. Remember to bump `"version"` in `extension/manifest.json` for each new store release.
