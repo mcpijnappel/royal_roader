@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ OUT_DIR = ROOT / "dist" / "chrome-store-assets"
 POPUP_CSS = (ROOT / "extension" / "popup.css").read_text(encoding="utf-8")
 DASHBOARD_CSS = (ROOT / "app" / "static" / "style.css").read_text(encoding="utf-8")
 ICON_128 = ROOT / "extension" / "icons" / "icon128.png"
+EXT_VERSION = json.loads((ROOT / "extension" / "manifest.json").read_text(encoding="utf-8"))["version"]
 
 
 def _render_html_to_rgb_png(html_content: str, out_png: Path, width: int, height: int) -> None:
@@ -167,7 +169,10 @@ html, body {{
     <div class="popup-frame">
       <header class="header">
         <div>
-          <div class="title">Royal Roader</div>
+          <div class="title-row">
+            <div class="title">Royal Roader</div>
+            <span class="version-tag">v{EXT_VERSION}</span>
+          </div>
           <div class="subtitle">Send to Grimmory &amp; Kobo</div>
         </div>
         <button class="btn-icon" type="button">⚙</button>

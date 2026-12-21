@@ -297,6 +297,12 @@ async function updateCurrentTabFictionSummary() {
 }
 
 async function initPopup() {
+  const manifestVersion = ext.runtime?.getManifest?.()?.version;
+  const versionEl = document.getElementById("ext-version");
+  if (versionEl && manifestVersion) {
+    versionEl.textContent = `v${manifestVersion}`;
+  }
+
   const defaults = await loadDefaultConfig();
   const saved = await storageGet([
     "serverUrl",
