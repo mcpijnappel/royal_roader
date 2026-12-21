@@ -38,8 +38,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.royalroad.com/fiction/*",
-        "https://royalroad.com/fiction/*"
+        "https://www.royalroad.com/*",
+        "https://royalroad.com/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"

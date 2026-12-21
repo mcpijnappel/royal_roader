@@ -4,6 +4,7 @@ let appState = {
   serverUrl: "",
   apiToken: "",
   excludeNotes: true,
+  checkOnVisit: true,
   bgEnabled: false,
   bgIntervalMinutes: 360,
   queue: [],
@@ -308,6 +309,7 @@ async function initPopup() {
     "serverUrl",
     "apiToken",
     "excludeNotes",
+    "checkOnVisit",
     "bgEnabled",
     "bgIntervalMinutes",
     "bgLastRun",
@@ -317,6 +319,7 @@ async function initPopup() {
   appState.serverUrl = String(rawUrl).trim().replace(/\/+$/, "");
   appState.apiToken = saved.apiToken || "";
   appState.excludeNotes = saved.excludeNotes !== undefined ? Boolean(saved.excludeNotes) : true;
+  appState.checkOnVisit = saved.checkOnVisit !== undefined ? Boolean(saved.checkOnVisit) : true;
   appState.bgEnabled = Boolean(saved.bgEnabled);
   appState.bgIntervalMinutes = Number(saved.bgIntervalMinutes) || 360;
   appState.queue = Array.isArray(saved.queue) ? saved.queue : [];
@@ -324,6 +327,7 @@ async function initPopup() {
   document.getElementById("cfg-server-url").value = appState.serverUrl;
   document.getElementById("cfg-api-token").value = appState.apiToken;
   document.getElementById("cfg-exclude-notes").checked = appState.excludeNotes;
+  document.getElementById("cfg-check-on-visit").checked = appState.checkOnVisit;
   document.getElementById("cfg-bg-enabled").checked = appState.bgEnabled;
   document.getElementById("cfg-bg-interval").value = String(appState.bgIntervalMinutes);
   renderBgStatus(saved.bgLastRun);
@@ -452,12 +456,14 @@ document.addEventListener("DOMContentLoaded", () => {
     appState.serverUrl = document.getElementById("cfg-server-url").value.trim().replace(/\/+$/, "");
     appState.apiToken = document.getElementById("cfg-api-token").value.trim();
     appState.excludeNotes = document.getElementById("cfg-exclude-notes").checked;
+    appState.checkOnVisit = document.getElementById("cfg-check-on-visit").checked;
     appState.bgEnabled = document.getElementById("cfg-bg-enabled").checked;
     appState.bgIntervalMinutes = parseInt(document.getElementById("cfg-bg-interval").value, 10) || 360;
     await storageSet({
       serverUrl: appState.serverUrl,
       apiToken: appState.apiToken,
       excludeNotes: appState.excludeNotes,
+      checkOnVisit: appState.checkOnVisit,
       bgEnabled: appState.bgEnabled,
       bgIntervalMinutes: appState.bgIntervalMinutes,
     });

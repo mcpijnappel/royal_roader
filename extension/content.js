@@ -250,4 +250,24 @@
     }
     return false;
   });
+
+  function isChallengePage() {
+    const title = String(document.title || "").toLowerCase();
+    if (title.includes("just a moment") || title.includes("attention required")) {
+      return true;
+    }
+    return Boolean(
+      document.querySelector("#challenge-running, #cf-challenge-running, form#challenge-form")
+    );
+  }
+
+  if (!isChallengePage()) {
+    try {
+      ext.runtime.sendMessage({ type: "ROYALROAD_PAGE_VISITED" }, () => {
+        void ext.runtime?.lastError;
+      });
+    } catch {
+      // ignore if extension context was invalidated
+    }
+  }
 })();

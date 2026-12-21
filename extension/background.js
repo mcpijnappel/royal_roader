@@ -1,5 +1,6 @@
 const ext = globalThis.browser ?? globalThis.chrome;
 const ALARM_NAME = "royal-roader-bg-check";
+const VISIT_CHECK_COOLDOWN_MS = 30 * 60 * 1000;
 let isChecking = false;
 
 function storageGet(keys) {
@@ -21,6 +22,7 @@ async function loadSettings() {
   const saved = await storageGet([
     "serverUrl",
     "apiToken",
+    "checkOnVisit",
     "bgEnabled",
     "bgIntervalMinutes",
   ]);
@@ -28,6 +30,7 @@ async function loadSettings() {
   return {
     serverUrl: String(rawUrl).trim().replace(/\/+$/, ""),
     apiToken: saved.apiToken || "",
+    checkOnVisit: saved.checkOnVisit !== undefined ? Boolean(saved.checkOnVisit) : true,
     bgEnabled: Boolean(saved.bgEnabled),
     bgIntervalMinutes: Math.max(15, Number(saved.bgIntervalMinutes) || 360),
   };
@@ -349,6 +352,31 @@ async function runBackgroundCheck() {
   return summary;
 }
 
+async function handleRoyalRoadVisit() {
+  if (isChecking) {
+    return { skipped: true, reason: "Background check already running" };
+  }
+  const cfg = await loadSettings();
+  if (!cfg.checkOnVisit || !cfg.serverUrl) {
+    return { skipped: true, reason: "Auto-check on visit disabled or server URL missing" };
+  }
+  const { lastVisitCheckAt = 0, bgLastRun } = await storageGet([
+    "lastVisitCheckAt",
+    "bgLastRun",
+  ]);
+  const lastBgMs = bgLastRun?.timestamp ? Date.parse(bgLastRun.timestamp) : 0;
+  const lastAnyMs = Math.max(
+    Number(lastVisitCheckAt) || 0,
+    Number.isFinite(lastBgMs) ? lastBgMs : 0
+  );
+  const now = Date.now();
+  if (lastAnyMs && now - lastAnyMs < VISIT_CHECK_COOLDOWN_MS) {
+    return { skipped: true, reason: "Visit check cooldown active" };
+  }
+  await storageSet({ lastVisitCheckAt: now });
+  return runBackgroundCheck();
+}
+
 ext.runtime.onInstalled.addListener(() => {
   reconcileAlarm();
 });
@@ -384,6 +412,10 @@ ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg?.type === "RUN_BG_CHECK_STORY") {
     runSingleStoryCheck(msg.storyId).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "ROYALROAD_PAGE_VISITED") {
+    handleRoyalRoadVisit().then(sendResponse);
     return true;
   }
   return false;
